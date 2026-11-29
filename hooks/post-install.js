@@ -12,7 +12,8 @@
  * - Install lark-cli binary (npm install -g @larksuite/cli) if missing
  * - Install 20+ lark-cli sub-skills into references/ if missing
  * - Sync App credentials from ~/zylos/.env into lark-cli's keychain
- * - Prompt for verification token (terminal mode only, required)
+ * - Prompt for verification token (terminal mode only, webhook transport only;
+ *   the default websocket transport does not use it)
  *
  * The three lark-cli steps are idempotent and abort the install on failure
  * (see docs/INTEGRATE-LARK-CLI.md §4.2, §4.4).
@@ -91,8 +92,14 @@ installLarkCliSkills(SKILL_DIR);
 console.log('\nSyncing App credentials to lark-cli keychain...');
 syncCredentialsToLarkCli();
 
-// 6. Prompt for verification token (terminal mode only)
-if (isInteractive) {
+// 6. Prompt for verification token (terminal mode, webhook transport only).
+//    The default websocket transport (long connection) does not use it.
+let transport = 'websocket';
+try {
+  transport = JSON.parse(fs.readFileSync(configPath, 'utf8')).transport || 'websocket';
+} catch (e) {}
+
+if (isInteractive && transport === 'webhook') {
   console.log('\nVerification Token (REQUIRED for webhook security):');
   const token = await ask('  Verification Token (from Event Subscriptions page): ');
   if (token) {
@@ -102,7 +109,7 @@ if (isInteractive) {
     fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
     console.log('  ✓ Verification token saved to config.json');
   } else {
-    console.log('  WARNING: Verification token is required for the service to start.');
+    console.log('  WARNING: Verification token is required for the service to start in webhook mode.');
     console.log('  You must set bot.verification_token in config.json before starting.');
   }
 
@@ -139,7 +146,12 @@ console.log('  open.larksuite.com/app');
 console.log('');
 console.log('1. Enable "Bot" capability');
 console.log('2. Subscribe to event: im.message.receive_v1');
-console.log(`3. Set Request URL: ${webhookUrl}`);
+if (transport === 'webhook') {
+  console.log('3. Set subscription mode to "webhook"');
+  console.log(`4. Set Request URL: ${webhookUrl}`);
+} else {
+  console.log('3. Set subscription mode to long connection (WebSocket); no Request URL or Verification Token needed');
+}
 console.log('');
 console.log('First private message to the bot will auto-bind the sender as owner.');
 console.log('========================================');
