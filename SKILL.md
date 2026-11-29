@@ -45,7 +45,7 @@ config:
       description: "App Secret (same page as App ID)"
       sensitive: true
 
-next-steps: "BEFORE starting the service: 1) Read transport from ~/zylos/components/lark/config.json (default websocket). 2) WEBSOCKET (default): tell the user to open open.larksuite.com/app, enable the Bot capability, subscribe to im.message.receive_v1 and set the event subscription mode to long connection. No webhook URL or Verification Token is needed. 3) WEBHOOK: a) Verification Token is REQUIRED — ask the user for it (developer console Event Subscriptions page) and write it to config.bot.verification_token; the service refuses to start in webhook mode without it. b) Encrypt Key is optional — if provided, write it to config.bot.encrypt_key. c) Read domain from ~/zylos/.zylos/config.json and tell the user to enable the Bot capability, subscribe to im.message.receive_v1 and set Request URL https://{domain}/lark/webhook. 4) Start the service (pm2 restart zylos-lark)."
+next-steps: "Configure first, start the service, then save the event settings in the developer console (saving long-connection mode needs a live connection from the running service; saving a webhook Request URL needs the running service to answer Lark's challenge). 1) Read transport from ~/zylos/components/lark/config.json (default websocket). 2) WEBHOOK only, before starting: a) Verification Token is REQUIRED — ask the user for it (developer console Event Subscriptions page) and write it to config.bot.verification_token; the service refuses to start in webhook mode without it. b) Encrypt Key is optional — if provided, write it to config.bot.encrypt_key. 3) Start the service (pm2 restart zylos-lark) and check its log shows it started. 4) Then tell the user to open open.larksuite.com/app, enable the Bot capability, subscribe to im.message.receive_v1, and save how events arrive: WEBSOCKET (default) — set the subscription mode to long connection; no webhook URL or Verification Token is needed. WEBHOOK — read domain from ~/zylos/.zylos/config.json and set Request URL https://{domain}/lark/webhook."
 
 http_routes:
   - path: /lark/webhook
@@ -285,6 +285,8 @@ LARK_APP_SECRET=your_app_secret
 Get App ID and App Secret from your app's Credentials page: [open.larksuite.com/app](https://open.larksuite.com/app)
 
 ### 2. Console Configuration
+
+Start the service first (credentials above; in webhook mode also the Verification Token from Event Security below). Lark checks the event settings when you save them: long-connection mode needs a live connection from the running service, and a webhook Request URL must answer Lark's challenge.
 
 In the Lark developer console ([open.larksuite.com/app](https://open.larksuite.com/app)):
 
