@@ -7,6 +7,16 @@
  *   ./send.js <endpoint_id> "[MEDIA:image]/path/to/image.png"
  *   ./send.js <endpoint_id> "[MEDIA:file]/path/to/document.pdf"
  *
+ * Output (stdout):
+ *   On success the last line is a JSON object with the Lark message id(s):
+ *     {"ok":true,"message_id":"om_...","message_ids":["om_...", ...]}
+ *   message_ids lists every message Lark created, in send order (a long text
+ *   is split into several messages); message_id is the first of them (the one
+ *   that replies to the trigger message, when it is a reply). The human lines
+ *   printed before it ("Message sent successfully", "Sent N chunks", fallback
+ *   logs) are unchanged. Nothing is printed for [SKIP], and no JSON line is
+ *   printed on failure.
+ *
  * Exit codes:
  *   0 - Success
  *   1 - Error
@@ -222,6 +232,7 @@ async function sendText(endpoint, text) {
   const { chatId, root, parent, msg, type } = parsedEndpoint;
   const isDM = type === 'p2p';
   const isGroup = type === 'group';
+  const messageIds = [];
 
   for (let i = 0; i < chunks.length; i++) {
     let result;
@@ -237,10 +248,14 @@ async function sendText(endpoint, text) {
         for (let j = 0; j < subChunks.length; j++) {
           result = await sendPlainTextChunk(endpoint, subChunks[j], isFirstChunk && j === 0);
           if (!result.success) break;
+          messageIds.push(result.messageId);
         }
+      } else {
+        messageIds.push(result.messageId);
       }
     } else {
       result = await sendPlainTextChunk(endpoint, chunks[i], isFirstChunk);
+      if (result.success) messageIds.push(result.messageId);
     }
 
     if (!result.success) {
@@ -255,6 +270,7 @@ async function sendText(endpoint, text) {
   if (chunks.length > 1) {
     console.log(`Sent ${chunks.length} chunks`);
   }
+  return messageIds;
 }
 
 /**
@@ -292,6 +308,7 @@ async function sendPlainTextChunk(endpoint, chunk, isFirstChunk) {
 /**
  * Send media (image or file).
  * Thread-aware: in topic threads, reply to parent||root to stay in topic.
+ * Returns the message ids Lark created (one).
  */
 async function sendMedia(type, filePath) {
   const trimmedPath = filePath.trim();
@@ -307,11 +324,11 @@ async function sendMedia(type, filePath) {
     if (replyTarget) {
       try {
         const result = await replyToMessage(replyTarget, JSON.stringify({ image_key: uploadResult.imageKey }), 'image', threadOpts());
-        if (result.success) return;
+        if (result.success) return [result.messageId];
         console.log('[lark] Image reply failed, falling back to sendImage:', result.message);
         if (parent && root && parent !== root) {
           const rootReply = await replyToMessage(root, JSON.stringify({ image_key: uploadResult.imageKey }), 'image', threadOpts());
-          if (rootReply.success) return;
+          if (rootReply.success) return [rootReply.messageId];
           console.log('[lark] Image root reply fallback failed, falling back to sendImage:', rootReply.message);
         }
       } catch (err) {
@@ -319,7 +336,7 @@ async function sendMedia(type, filePath) {
         if (parent && root && parent !== root) {
           try {
             const rootReply = await replyToMessage(root, JSON.stringify({ image_key: uploadResult.imageKey }), 'image', threadOpts());
-            if (rootReply.success) return;
+            if (rootReply.success) return [rootReply.messageId];
           } catch {}
         }
       }
@@ -328,6 +345,7 @@ async function sendMedia(type, filePath) {
     if (!sendResult.success) {
       throw new Error(`Failed to send image: ${sendResult.message}`);
     }
+    return [sendResult.messageId];
   } else if (type === 'file') {
     const uploadResult = await uploadFile(trimmedPath);
     if (!uploadResult.success) {
@@ -336,11 +354,11 @@ async function sendMedia(type, filePath) {
     if (replyTarget) {
       try {
         const result = await replyToMessage(replyTarget, JSON.stringify({ file_key: uploadResult.fileKey }), 'file', threadOpts());
-        if (result.success) return;
+        if (result.success) return [result.messageId];
         console.log('[lark] File reply failed, falling back to sendFile:', result.message);
         if (parent && root && parent !== root) {
           const rootReply = await replyToMessage(root, JSON.stringify({ file_key: uploadResult.fileKey }), 'file', threadOpts());
-          if (rootReply.success) return;
+          if (rootReply.success) return [rootReply.messageId];
           console.log('[lark] File root reply fallback failed, falling back to sendFile:', rootReply.message);
         }
       } catch (err) {
@@ -348,7 +366,7 @@ async function sendMedia(type, filePath) {
         if (parent && root && parent !== root) {
           try {
             const rootReply = await replyToMessage(root, JSON.stringify({ file_key: uploadResult.fileKey }), 'file', threadOpts());
-            if (rootReply.success) return;
+            if (rootReply.success) return [rootReply.messageId];
           } catch {}
         }
       }
@@ -357,6 +375,7 @@ async function sendMedia(type, filePath) {
     if (!sendResult.success) {
       throw new Error(`Failed to send file: ${sendResult.message}`);
     }
+    return [sendResult.messageId];
   } else {
     throw new Error(`Unsupported media type: ${type}`);
   }
@@ -418,18 +437,28 @@ async function recordOutgoing(text) {
   }
 }
 
+/**
+ * Final machine-readable success line (see the Output section at the top).
+ */
+function formatSendResult(messageIds) {
+  const ids = messageIds.filter(Boolean);
+  return JSON.stringify({ ok: true, message_id: ids[0] ?? null, message_ids: ids });
+}
+
 async function send() {
   try {
+    let messageIds;
     if (mediaMatch) {
       const [, mediaType, mediaPath] = mediaMatch;
-      await sendMedia(mediaType, mediaPath);
+      messageIds = await sendMedia(mediaType, mediaPath);
       await recordOutgoing(mediaType === 'image' ? '[sent image]' : '[sent file]');
     } else {
-      await sendText(endpointId, message);
+      messageIds = await sendText(endpointId, message);
       await recordOutgoing(message);
     }
     markTypingDone(parsedEndpoint.msg);
     console.log('Message sent successfully');
+    console.log(formatSendResult(messageIds));
     process.exit(0);
   } catch (err) {
     console.error(`Error: ${err.message}`);

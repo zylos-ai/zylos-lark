@@ -186,6 +186,13 @@ Direct send (bypasses C4 logging, for testing only):
 node ~/zylos/.claude/skills/lark/scripts/send.js <chat_id> "Hello!"
 ```
 
+On success the last stdout line of `send.js` (and so of `c4-send.js`'s output
+just before `[C4] Message sent via lark`) is
+`{"ok":true,"message_id":"om_xxx","message_ids":["om_xxx"]}`. `message_ids` has
+one id per Lark message created (long texts are split into several);
+`message_id` is the first. Use it when a task asks you to report the id of the
+message you sent.
+
 ### CLI Commands
 
 ```bash
