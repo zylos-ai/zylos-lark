@@ -191,7 +191,9 @@ just before `[C4] Message sent via lark`) is
 `{"ok":true,"message_id":"om_xxx","message_ids":["om_xxx"]}`. `message_ids` has
 one id per Lark message created (long texts are split into several);
 `message_id` is the first. Use it when a task asks you to report the id of the
-message you sent.
+message you sent. If Lark's response carried no id, the line is
+`{"ok":true,"message_id":null,"message_ids":[]}` with exit code 0: a caller
+that must hand back the id has to treat `null` as "id unknown", not as an id.
 
 ### CLI Commands
 
