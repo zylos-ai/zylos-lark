@@ -229,7 +229,7 @@ $ADM list-groups                              # List all configured groups
 $ADM add-group <chat_id> <name> [mode]        # Add group (mode: mention|smart)
 $ADM remove-group <chat_id>                   # Remove a group
 $ADM set-group-policy <disabled|allowlist|open>  # Set group policy
-$ADM set-group-allowfrom <chat_id> <id1,id2>  # Set per-group allowed senders
+$ADM set-group-allowfrom <chat_id> <id1> [id2 ...]  # Set per-group allowed senders
 $ADM set-group-history-limit <chat_id> <n>    # Set per-group context message limit
 $ADM migrate-groups                           # Migrate legacy group config to new format
 
