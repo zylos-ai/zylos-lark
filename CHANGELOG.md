@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **`scripts/send.js` now reports the Lark message id.** On success it prints
+  one more stdout line after `Message sent successfully`:
+  `{"ok":true,"message_id":"om_...","message_ids":["om_...", ...]}`.
+  `message_ids` lists every message Lark created, in send order (long texts
+  are split into several); `message_id` is the first. Covers text, chunked
+  text, markdown cards, reply / root-reply / base-send fallbacks, images and
+  files. Existing output lines and exit codes are unchanged; nothing extra is
+  printed on failure or for `[SKIP]`.
+
 ## [0.4.4] - 2026-11-27
 
 ### Fixed

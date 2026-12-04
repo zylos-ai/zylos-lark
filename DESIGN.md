@@ -221,6 +221,24 @@ node send.js "oc_xxx" "[MEDIA:image]/path/to/photo.jpg"
 node send.js "oc_xxx" "[MEDIA:file]/path/to/document.pdf"
 ```
 
+**Output.** On success the last stdout line is a JSON object with the ids of
+the Lark messages that were created:
+
+```
+Message sent successfully
+{"ok":true,"message_id":"om_xxx","message_ids":["om_xxx"]}
+```
+
+- `message_ids` lists every message Lark created, in send order. A long text is
+  split into several messages (the `Sent N chunks` line is printed before them),
+  and a markdown card that fails falls back to one or more plain-text messages.
+- `message_id` is the first of them (for a reply, the message that quotes the
+  trigger message).
+- The human-readable lines before it (including fallback logs) are unchanged;
+  callers that only check the exit code or look for `Message sent successfully`
+  keep working. To read the id, parse the last non-empty stdout line.
+- No JSON line is printed on failure (exit 1) or for `[SKIP]`.
+
 ### 4.4 Message Format Specification
 
 **Incoming message format:**
