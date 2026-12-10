@@ -224,14 +224,18 @@ export async function downloadImage(messageId, imageKey, savePath) {
 /**
  * Upload image to Lark
  */
-export async function uploadImage(imagePath, imageType = 'message') {
+export async function uploadImage(imagePath, imageType = 'message', source) {
   try {
     const token = await getAccessToken();
     const proxy = getProxyConfig();
 
     const form = new FormData();
     form.append('image_type', imageType);
-    form.append('image', fs.createReadStream(imagePath));
+    if (source) {
+      form.append('image', source.stream, { filename: source.name, knownLength: source.size });
+    } else {
+      form.append('image', fs.createReadStream(imagePath));
+    }
 
     const res = await axios({
       method: 'POST',
@@ -352,17 +356,18 @@ function inferFileType(ext) {
 /**
  * Upload file to Lark
  */
-export async function uploadFile(filePath, fileType) {
+export async function uploadFile(filePath, fileType, source) {
   const client = getClient();
 
   try {
-    if (!fileType) fileType = inferFileType(path.extname(filePath));
+    const name = source?.name ?? path.basename(filePath);
+    if (!fileType) fileType = inferFileType(path.extname(name));
 
     const res = await client.im.file.create({
       data: {
         file_type: fileType,
-        file_name: path.basename(filePath),
-        file: fs.createReadStream(filePath),
+        file_name: name,
+        file: source?.stream ?? fs.createReadStream(filePath),
       },
     });
 

@@ -21,9 +21,10 @@ import { getConfig, getCredentials, DATA_DIR } from '../src/lib/config.js';
 import { cachedBotOpenId } from '../src/lib/bot-identity.js';
 import { hasMarkdownContent } from '../src/lib/markdown.js';
 import { chooseReplyTarget } from '../src/lib/reply-target.js';
-import { convertAtMentionsForCard, assembleMentions } from '../src/lib/at-mention.js';
+import { convertAtMentionsForCard, assembleMentions, postTextElements } from '../src/lib/at-mention.js';
 import { installConsoleRedaction } from '../src/lib/redact.js';
-import { sendToGroup, sendMessage, uploadImage, sendImage, uploadFile, sendFile, replyToMessage, sendMarkdownCard, replyMarkdownCard } from '../src/lib/message.js';
+import { parseDeliveryPacket, withOpenAttachments } from '../src/lib/outbound-attachments.js';
+import { buildMarkdownCard, sendToGroup, sendMessage, uploadImage, sendImage, uploadFile, sendFile, replyToMessage, sendMarkdownCard, replyMarkdownCard } from '../src/lib/message.js';
 
 // Same log redaction as the service (src/lib/redact.js).
 installConsoleRedaction();
@@ -32,17 +33,23 @@ const TYPING_DIR = path.join(DATA_DIR, 'typing');
 
 const MAX_LENGTH = 2000;  // Lark message max length
 
-// Parse arguments
 const args = process.argv.slice(2);
-if (args.length < 2) {
-  console.error('Usage: send.js <endpoint_id> <message>');
-  console.error('       send.js <endpoint_id> "[MEDIA:image]/path/to/image.png"');
-  console.error('       send.js <endpoint_id> "[MEDIA:file]/path/to/file.pdf"');
+let rawEndpoint, message, attachments;
+try {
+  if (args.length === 0) {
+    const packet = parseDeliveryPacket(fs.readFileSync(0, 'utf8'));
+    ({ endpoint_id: rawEndpoint, content: message, attachments } = packet);
+  } else if (args.length >= 2) {
+    [rawEndpoint] = args;
+    message = args.slice(1).join(' ');
+  } else {
+    throw new Error('Usage: send.js <endpoint_id> <message>, or pass a C4 packet on stdin');
+  }
+  if (!rawEndpoint) throw new Error('Lark delivery requires a chat endpoint');
+} catch (error) {
+  console.error(`Error: ${error instanceof SyntaxError ? 'Invalid C4 delivery JSON' : error.message}`);
   process.exit(1);
 }
-
-const rawEndpoint = args[0];
-const message = args.slice(1).join(' ');
 
 /**
  * Parse structured endpoint string.
@@ -69,7 +76,7 @@ function parseEndpoint(endpoint) {
 const parsedEndpoint = parseEndpoint(rawEndpoint);
 const endpointId = parsedEndpoint.chatId;
 
-if (message.trim() === '[SKIP]') {
+if (!attachments && message.trim() === '[SKIP]') {
   markTypingDone(parsedEndpoint.msg);
   process.exit(0);
 }
@@ -362,6 +369,78 @@ async function sendMedia(type, filePath) {
   }
 }
 
+async function sendAttachmentMessage(part, isFirstChunk) {
+  const { chatId, root, thread } = parsedEndpoint;
+  const target = chooseReplyTarget(parsedEndpoint, { isFirstChunk });
+  if (target) {
+    const destinations = root && target !== root ? [target, root] : [target];
+    for (const destination of destinations) {
+      const result = await replyToMessage(destination, part.content, part.type, threadOpts());
+      if (result.success) return result;
+      // A transport failure has an unknown delivery outcome. Retrying could duplicate it.
+      if (result.code === undefined) return result;
+      if (destination === destinations.at(-1) && (root || thread)) return result;
+    }
+  } else if (root || thread) {
+    return { success: false, message: 'The topic has no usable reply target' };
+  }
+  return sendMessage(chatId, part.content, 'chat_id', part.type);
+}
+
+function attachmentBodyPart(text, images, useCard) {
+  if (useCard) {
+    const card = buildMarkdownCard(convertAtMentionsForCard(text));
+    for (const { key, name } of images) {
+      card.body.elements.push({ tag: 'img', img_key: key, alt: { tag: 'plain_text', content: name } });
+    }
+    return { type: 'interactive', content: card };
+  }
+  if (!images.length) return { type: 'text', content: text };
+  const content = text ? [postTextElements(text)] : [];
+  for (const { key } of images) content.push([{ tag: 'img', image_key: key }]);
+  return { type: 'post', content: { en_us: { content } } };
+}
+
+async function sendWithAttachments(text, entries) {
+  const images = [];
+  const files = [];
+  // Finish every upload before sending any message to the chat.
+  for (const [index, { kind, path: filePath, name, handle, size }] of entries.entries()) {
+    const stream = handle.createReadStream({ autoClose: false, start: 0, end: size - 1 });
+    // The SDK's multipart serializer uses this value as the upload filename.
+    stream.path = name;
+    try {
+      const source = { name, stream, size };
+      const result = kind === 'image' ? await uploadImage(filePath, 'message', source) : await uploadFile(filePath, undefined, source);
+      const key = result.imageKey ?? result.fileKey;
+      if (!result.success || !key) {
+        throw new Error(`Attachment ${index + 1} (${kind}) upload failed before any chat message was sent: ${result.message}`);
+      }
+      if (kind === 'image') images.push({ key, name });
+      else files.push({ type: 'file', content: { file_key: key } });
+    } finally {
+      stream.destroy();
+    }
+  }
+
+  if (text.trim()) {
+    const botOpenId = cachedBotOpenId(config.bot, getCredentials().app_id);
+    text = await assembleMentions(text, parsedEndpoint, { botOpenId });
+  }
+  const useCard = config.message?.useMarkdownCard && hasMarkdownContent(text);
+  const chunks = text.trim() ? splitMessage(text, useCard ? CARD_MAX_LENGTH : MAX_LENGTH) : [];
+  if (images.length && !chunks.length) chunks.push('');
+  const parts = chunks.map((chunk, index) => attachmentBodyPart(chunk, index === 0 ? images : [], useCard));
+  parts.push(...files);
+  for (const [index, part] of parts.entries()) {
+    const result = await sendAttachmentMessage(part, index === 0);
+    if (!result.success) {
+      throw new Error(`Lark attachment delivery stopped at message ${index + 1}/${parts.length}. ` +
+        `${index} message(s) confirmed sent. ${result.message}`);
+    }
+  }
+}
+
 /**
  * Write a typing-done marker file so index.js can remove the typing indicator.
  */
@@ -420,7 +499,10 @@ async function recordOutgoing(text) {
 
 async function send() {
   try {
-    if (mediaMatch) {
+    if (attachments) {
+      await withOpenAttachments(attachments, entries => sendWithAttachments(message, entries));
+      await recordOutgoing([message, ...attachments.map(({ kind }) => `[sent ${kind}]`)].filter(Boolean).join('\n'));
+    } else if (mediaMatch) {
       const [, mediaType, mediaPath] = mediaMatch;
       await sendMedia(mediaType, mediaPath);
       await recordOutgoing(mediaType === 'image' ? '[sent image]' : '[sent file]');
