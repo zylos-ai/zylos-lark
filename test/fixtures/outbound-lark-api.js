@@ -32,6 +32,10 @@ client.im.file.create = async ({ data }) => {
 
 function captureSend(method, { path, data }) {
   capture({ method, ...path, ...data, content: JSON.parse(data.content) });
+  if (data.msg_type === 'interactive') {
+    if (mode === 'card_rejected') return { code: 230099, msg: 'card content rejected' };
+    if (mode === 'card_transport_error') throw new Error('connection lost');
+  }
   if (method === 'reply' && path.message_id === 'om_parent') return { code: 1, msg: 'parent deleted' };
   if (mode === 'topic_failure' && path?.message_id === 'om_root') return { code: 1, msg: 'root deleted' };
   if (mode === 'send_failure' && ++messageCount === 2) return { code: 1, msg: 'send denied' };

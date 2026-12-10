@@ -53,6 +53,32 @@ test('plain and Markdown captions arrive with the image in one message', () => {
   assert.deepEqual(card.events[1].content.body.elements.map(element => element.tag), ['markdown', 'img']);
 });
 
+test('an image-only packet sends one post without an empty text element', () => {
+  const result = run({ attachments: [image] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.events.map(event => event.method), ['uploadImage', 'send']);
+  assert.equal(result.events[1].msg_type, 'post');
+  assert.deepEqual(result.events[1].content.en_us.content, [[{ tag: 'img', image_key: 'img_fixture' }]]);
+});
+
+test('a rejected Markdown card falls back to a post with the same image in the topic', () => {
+  const result = run({ content: '**Caption**', attachments: [image], mode: 'card_rejected',
+    endpoint_id: 'oc_fixture|type:group|root:om_root|thread:omt_fixture' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.events.map(event => [event.method, event.msg_type, event.reply_in_thread]), [
+    ['uploadImage', undefined, undefined], ['reply', 'interactive', true], ['reply', 'post', true],
+  ]);
+  assert.deepEqual(result.events[2].content.en_us.content,
+    [[{ tag: 'text', text: '**Caption**' }], [{ tag: 'img', image_key: 'img_fixture' }]]);
+});
+
+test('an ambiguous Markdown card transport error stops without a fallback send', () => {
+  const result = run({ content: '**Caption**', attachments: [image], mode: 'card_transport_error' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /connection lost/);
+  assert.deepEqual(result.events.map(event => event.method), ['uploadImage', 'send']);
+});
+
 test('file-only packets preserve filenames and send no blank text', () => {
   const result = run({ attachments: [file, { ...file, name: 'second.txt' }] });
   assert.equal(result.status, 0, result.stderr);

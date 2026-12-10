@@ -39,26 +39,15 @@ export async function withOpenAttachments(attachments, send) {
   try {
     for (const [index, entry] of attachments.entries()) {
       try {
-        const resolved = await fs.promises.realpath(entry.path);
-        const handle = await fs.promises.open(resolved, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+        const handle = await fs.promises.open(entry.path, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
         const attachment = { ...entry, handle };
         opened.push(attachment);
         const stat = await handle.stat();
-        if (!stat.isFile() || stat.nlink !== 1 || stat.size === 0 || !(stat.mode & 0o444)) {
-          throw new Error('expected a readable, non-empty regular file with one link');
+        if (!stat.isFile() || stat.size === 0) {
+          throw new Error('expected a non-empty regular file');
         }
         const limit = UPLOAD_LIMIT[entry.kind];
         if (stat.size > limit) throw new Error(`${entry.kind} exceeds Lark's ${limit / 1024 / 1024} MB upload limit`);
-        if (process.platform === 'linux') {
-          if (await fs.promises.realpath(`/proc/self/fd/${handle.fd}`) !== resolved) {
-            throw new Error('file moved during validation');
-          }
-        } else {
-          const current = await fs.promises.stat(resolved);
-          if (current.dev !== stat.dev || current.ino !== stat.ino || await fs.promises.realpath(resolved) !== resolved) {
-            throw new Error('file moved during validation');
-          }
-        }
         attachment.size = stat.size;
       } catch (error) {
         throw new Error(`Attachment ${index + 1} preflight failed: ${error.code || error.message}`);

@@ -387,18 +387,22 @@ async function sendAttachmentMessage(part, isFirstChunk) {
   return sendMessage(chatId, part.content, 'chat_id', part.type);
 }
 
+function attachmentPost(text, images) {
+  const content = text ? [postTextElements(text)] : [];
+  for (const { key } of images) content.push([{ tag: 'img', image_key: key }]);
+  return { type: 'post', content: { en_us: { content } } };
+}
+
 function attachmentBodyPart(text, images, useCard) {
   if (useCard) {
     const card = buildMarkdownCard(convertAtMentionsForCard(text));
     for (const { key, name } of images) {
       card.body.elements.push({ tag: 'img', img_key: key, alt: { tag: 'plain_text', content: name } });
     }
-    return { type: 'interactive', content: card };
+    return { type: 'interactive', content: card, fallback: attachmentPost(text, images) };
   }
   if (!images.length) return { type: 'text', content: text };
-  const content = text ? [postTextElements(text)] : [];
-  for (const { key } of images) content.push([{ tag: 'img', image_key: key }]);
-  return { type: 'post', content: { en_us: { content } } };
+  return attachmentPost(text, images);
 }
 
 async function sendWithAttachments(text, entries) {
@@ -433,7 +437,10 @@ async function sendWithAttachments(text, entries) {
   const parts = chunks.map((chunk, index) => attachmentBodyPart(chunk, index === 0 ? images : [], useCard));
   parts.push(...files);
   for (const [index, part] of parts.entries()) {
-    const result = await sendAttachmentMessage(part, index === 0);
+    let result = await sendAttachmentMessage(part, index === 0);
+    if (!result.success && part.fallback && Number.isInteger(result.code) && result.code !== 0) {
+      result = await sendAttachmentMessage(part.fallback, index === 0);
+    }
     if (!result.success) {
       throw new Error(`Lark attachment delivery stopped at message ${index + 1}/${parts.length}. ` +
         `${index} message(s) confirmed sent. ${result.message}`);
