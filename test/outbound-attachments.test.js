@@ -79,6 +79,46 @@ test('an ambiguous Markdown card transport error stops without a fallback send',
   assert.deepEqual(result.events.map(event => event.method), ['uploadImage', 'send']);
 });
 
+test('an HTTP 400 card rejection falls back to a post with the same image', () => {
+  const result = run({ content: '**Caption**', attachments: [image], mode: 'http_400' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.events.map(event => [event.method, event.msg_type]), [
+    ['uploadImage', undefined], ['send', 'interactive'], ['send', 'post'],
+  ]);
+  assert.deepEqual(result.events[2].content.en_us.content,
+    [[{ tag: 'text', text: '**Caption**' }], [{ tag: 'img', image_key: 'img_fixture' }]]);
+});
+
+test('an HTTP 400 parent rejection falls back to the topic root', () => {
+  const result = run({
+    endpoint_id: 'oc_fixture|type:group|root:om_root|parent:om_parent|thread:omt_fixture',
+    attachments: [file], mode: 'http_400',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.events.map(event => [event.method, event.message_id, event.reply_in_thread]), [
+    ['uploadFile', undefined, undefined], ['reply', 'om_parent', true], ['reply', 'om_root', true],
+  ]);
+});
+
+for (const status of [401, 403, 429, 500]) {
+  test(`HTTP ${status} with a Lark code stops after one send or reply attempt`, () => {
+    const card = run({ content: '**Caption**', attachments: [image], mode: `http_${status}` });
+    assert.equal(card.status, 1);
+    assert.match(card.stderr, new RegExp(`status code ${status}`));
+    assert.deepEqual(card.events.map(event => event.method), ['uploadImage', 'send']);
+
+    const reply = run({
+      endpoint_id: 'oc_fixture|type:group|root:om_root|parent:om_parent|thread:omt_fixture',
+      attachments: [file], mode: `http_${status}`,
+    });
+    assert.equal(reply.status, 1);
+    assert.match(reply.stderr, new RegExp(`status code ${status}`));
+    assert.deepEqual(reply.events.map(event => [event.method, event.message_id]), [
+      ['uploadFile', undefined], ['reply', 'om_parent'],
+    ]);
+  });
+}
+
 test('file-only packets preserve filenames and send no blank text', () => {
   const result = run({ attachments: [file, { ...file, name: 'second.txt' }] });
   assert.equal(result.status, 0, result.stderr);

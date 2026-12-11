@@ -36,6 +36,12 @@ function captureSend(method, { path, data }) {
     if (mode === 'card_rejected') return { code: 230099, msg: 'card content rejected' };
     if (mode === 'card_transport_error') throw new Error('connection lost');
   }
+  if ((data.msg_type === 'interactive' || path?.message_id === 'om_parent') && mode?.startsWith('http_')) {
+    const status = Number(mode.slice(5));
+    throw Object.assign(new Error(`Request failed with status code ${status}`), {
+      response: { status, data: { code: 230099, msg: 'Lark rejected the message' } },
+    });
+  }
   if (method === 'reply' && path.message_id === 'om_parent') return { code: 1, msg: 'parent deleted' };
   if (mode === 'topic_failure' && path?.message_id === 'om_root') return { code: 1, msg: 'root deleted' };
   if (mode === 'send_failure' && ++messageCount === 2) return { code: 1, msg: 'send denied' };

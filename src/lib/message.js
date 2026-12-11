@@ -28,6 +28,22 @@ async function getAccessToken() {
   return res.data.tenant_access_token;
 }
 
+function messageRequestFailure(err, action) {
+  const { status, data } = err.response ?? {};
+  if (!Number.isInteger(status) || status < 400 || status >= 500 ||
+      [401, 403, 429].includes(status) || !Number.isInteger(data?.code)) {
+    return { success: false, message: err.message };
+  }
+
+  const { code } = data;
+  const msg = typeof data.msg === 'string' && data.msg ? data.msg : err.message;
+  const permissionError = extractPermissionError({ code, msg });
+  if (permissionError) {
+    return { success: false, message: `Permission error: ${msg}`, code, permissionError };
+  }
+  return { success: false, message: `Failed to ${action}: ${msg}`, code };
+}
+
 /**
  * Send message to a chat (group or individual)
  */
@@ -75,7 +91,7 @@ export async function sendMessage(receiveId, content, receiveIdType = 'chat_id',
       };
     }
   } catch (err) {
-    return { success: false, message: err.message };
+    return messageRequestFailure(err, 'send');
   }
 }
 
@@ -117,7 +133,7 @@ export async function replyToMessage(messageId, content, msgType = 'text', { rep
       };
     }
   } catch (err) {
-    return { success: false, message: err.message };
+    return messageRequestFailure(err, 'reply');
   }
 }
 
