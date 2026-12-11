@@ -93,6 +93,20 @@ export function convertAtMentionsForCard(text) {
   );
 }
 
+export function postTextElements(text) {
+  const elements = [];
+  let start = 0;
+  for (const match of text.matchAll(AT_TEXT_TAG)) {
+    const id = match[1] ?? match[2] ?? match[3];
+    if (!id) continue;
+    if (match.index > start) elements.push({ tag: 'text', text: text.slice(start, match.index) });
+    elements.push({ tag: 'at', user_id: id });
+    start = match.index + match[0].length;
+  }
+  if (start < text.length) elements.push({ tag: 'text', text: text.slice(start) });
+  return elements;
+}
+
 // ===========================================================================
 // Mention assembly (taskboard #47): plain-text `@name` -> Lark <at> tag
 // ===========================================================================

@@ -28,6 +28,22 @@ async function getAccessToken() {
   return res.data.tenant_access_token;
 }
 
+function messageRequestFailure(err, action) {
+  const { status, data } = err.response ?? {};
+  if (!Number.isInteger(status) || status < 400 || status >= 500 ||
+      [401, 403, 429].includes(status) || !Number.isInteger(data?.code)) {
+    return { success: false, message: err.message };
+  }
+
+  const { code } = data;
+  const msg = typeof data.msg === 'string' && data.msg ? data.msg : err.message;
+  const permissionError = extractPermissionError({ code, msg });
+  if (permissionError) {
+    return { success: false, message: `Permission error: ${msg}`, code, permissionError };
+  }
+  return { success: false, message: `Failed to ${action}: ${msg}`, code };
+}
+
 /**
  * Send message to a chat (group or individual)
  */
@@ -75,7 +91,7 @@ export async function sendMessage(receiveId, content, receiveIdType = 'chat_id',
       };
     }
   } catch (err) {
-    return { success: false, message: err.message };
+    return messageRequestFailure(err, 'send');
   }
 }
 
@@ -117,7 +133,7 @@ export async function replyToMessage(messageId, content, msgType = 'text', { rep
       };
     }
   } catch (err) {
-    return { success: false, message: err.message };
+    return messageRequestFailure(err, 'reply');
   }
 }
 
@@ -224,14 +240,18 @@ export async function downloadImage(messageId, imageKey, savePath) {
 /**
  * Upload image to Lark
  */
-export async function uploadImage(imagePath, imageType = 'message') {
+export async function uploadImage(imagePath, imageType = 'message', source) {
   try {
     const token = await getAccessToken();
     const proxy = getProxyConfig();
 
     const form = new FormData();
     form.append('image_type', imageType);
-    form.append('image', fs.createReadStream(imagePath));
+    if (source) {
+      form.append('image', source.stream, { filename: source.name, knownLength: source.size });
+    } else {
+      form.append('image', fs.createReadStream(imagePath));
+    }
 
     const res = await axios({
       method: 'POST',
@@ -352,17 +372,18 @@ function inferFileType(ext) {
 /**
  * Upload file to Lark
  */
-export async function uploadFile(filePath, fileType) {
+export async function uploadFile(filePath, fileType, source) {
   const client = getClient();
 
   try {
-    if (!fileType) fileType = inferFileType(path.extname(filePath));
+    const name = source?.name ?? path.basename(filePath);
+    if (!fileType) fileType = inferFileType(path.extname(name));
 
     const res = await client.im.file.create({
       data: {
         file_type: fileType,
-        file_name: path.basename(filePath),
-        file: fs.createReadStream(filePath),
+        file_name: name,
+        file: source?.stream ?? fs.createReadStream(filePath),
       },
     });
 

@@ -17,6 +17,11 @@ description: >-
   Config at ~/zylos/components/lark/config.json. Service: pm2 zylos-lark.
 type: communication
 
+c4:
+  delivery: stdin
+c4_capabilities:
+  attachments: true
+
 lifecycle:
   npm: true
   service:
@@ -152,6 +157,9 @@ Before running `lark-cli <module> <subcmd>`:
 Skipping step 1 risks calling wrong subcommand names or missing required flags — `lark-cli` is feature-rich and each module covers dozens of subcommands.
 
 ## Sending Messages
+
+Send attachments per the comm-bridge rules. Lark includes images in the first
+body message and sends each ordinary file as a native file message afterward.
 
 For a proactive send (not a reply), use `<chat_id>|type:p2p` for a private chat
 and `<chat_id>|type:group` for a group. The type tells a multi-session Core which
