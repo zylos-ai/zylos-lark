@@ -2,13 +2,15 @@
  * Configuration loader for zylos-lark
  *
  * Loads config from components/lark/config.json under the Zylos root.
- * Secrets from ~/zylos/.env (LARK_APP_ID, LARK_APP_SECRET)
+ * App credentials come from the host .env or the owner-approved sandbox environment.
  */
 
 import fs from 'fs';
 import path from 'path';
 
 export const ZYLOS_DIR = process.env.ZYLOS_DIR || path.join(process.env.HOME, 'zylos');
+export const ENV_PATH = path.join(ZYLOS_DIR, '.env');
+export const MISSING_CREDENTIALS_MESSAGE = 'LARK_APP_ID and LARK_APP_SECRET are required. On the host, set them in ZYLOS_DIR/.env (default ~/zylos/.env). In the sandbox, approve both variables in sandbox env.';
 export const DATA_DIR = path.join(ZYLOS_DIR, 'components', 'lark');
 export const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 

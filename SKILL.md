@@ -52,6 +52,11 @@ config:
 
 next-steps: "The install flow has already started the service when these steps run. Lark checks the event settings when they are saved in the developer console (long-connection mode needs a live connection from the running service; a webhook Request URL needs the running service to answer Lark's challenge), so save them only once the service is up. 1) Read transport from ~/zylos/components/lark/config.json (default websocket; a fresh install has no transport key, so it is websocket). 2) WEBSOCKET (default): no Verification Token is needed; go to step 4. 3) WEBHOOK: if config.bot.verification_token is empty, the service exits at startup by design, so the start check above will have failed. a) Ask the user for the Verification Token (developer console Event Subscriptions page) and write it to config.bot.verification_token. b) Encrypt Key is optional; if provided, write it to config.bot.encrypt_key. c) Run pm2 restart zylos-lark and confirm it stays online. 4) With the service online, tell the user to open open.larksuite.com/app, enable the Bot capability, subscribe to im.message.receive_v1, and save how events arrive: WEBSOCKET: set the subscription mode to long connection. WEBHOOK: read domain from ~/zylos/.zylos/config.json and set Request URL https://{domain}/lark/webhook."
 
+sandbox:
+  env:
+    - LARK_APP_ID
+    - LARK_APP_SECRET
+
 http_routes:
   - path: /lark/webhook
     type: reverse_proxy
@@ -78,7 +83,9 @@ This skill bundles **27 capability modules** under `references/`, each operating
 **Prerequisites** (installed automatically by `zylos add lark` / `zylos upgrade lark` — see `hooks/post-install-shared.js`):
 - `lark-cli` binary on PATH (`npm install -g @larksuite/cli`).
 - 27 sub-skill folders under `references/lark-*/` (`npx xc-skills add larksuite/cli`).
-- App credentials in lark-cli's keychain (`~/.lark-cli/config.json` + AES-256-GCM encrypted file under `~/.local/share/lark-cli/`); pushed from `~/zylos/.env` automatically.
+- On the host, install and upgrade hooks sync App credentials from `ZYLOS_DIR/.env` (default `~/zylos/.env`) into the lark-cli keychain.
+
+Sandbox install and upgrade hooks skip credential sync when credentials are unavailable. The component service receives the App ID and Secret through owner-approved `sandbox.env`. The standalone `lark-cli` in the sandbox still lacks App credentials. [Credential migration follow-up](https://github.com/zylos-ai/zylos-feishu/issues/63)
 
 **Identity (`--as bot` vs `--as user`)**:
 
@@ -283,7 +290,7 @@ Output: local file path on success, error message on failure.
 
 ### 1. Credentials
 
-Add to `~/zylos/.env`:
+On the host, set these variables in `ZYLOS_DIR/.env` (default `~/zylos/.env`). For sandbox operation, the owner must approve both names in `sandbox.env` so Core can project them into the service environment.
 
 ```bash
 LARK_APP_ID=your_app_id
@@ -531,7 +538,7 @@ Message logs are stored in `~/zylos/components/lark/logs/<chat_id>.log`.
 
 ### lark-cli credentials / logged-in users
 
-`zylos add lark` / `zylos upgrade lark` push `LARK_APP_ID` / `LARK_APP_SECRET` from `~/zylos/.env` into lark-cli. `lark-cli config init` is only re-run when the App ID, brand, `LARK_LANG` or the `.env` secret changed, or when lark-cli's encrypted secret store (`~/.local/share/lark-cli/master.key` + `appsecret_<appId>.enc`) is missing. When it runs, users logged in via `lark-cli auth login` for the same App ID are kept; a warning is printed if one is lost (e.g. the App ID changed — then run `lark-cli auth login` again).
+On the host, `zylos add lark` and `zylos upgrade lark` sync `LARK_APP_ID` and `LARK_APP_SECRET` from `ZYLOS_DIR/.env` (default `~/zylos/.env`) into lark-cli. `lark-cli config init` is only re-run when the App ID, brand, `LARK_LANG` or the `.env` secret changed, or when lark-cli's encrypted secret store (`~/.local/share/lark-cli/master.key` + `appsecret_<appId>.enc`) is missing. When it runs, users logged in via `lark-cli auth login` for the same App ID are kept; a warning is printed if one is lost (e.g. the App ID changed — then run `lark-cli auth login` again).
 
 Not detected automatically: someone ran `lark-cli config init` by hand with a **different secret for the same App ID** (or the store is damaged but still looks intact). `--as bot` then keeps failing. Note that `zylos upgrade lark` does **not** run the hooks when lark is already up to date ("lark is up to date"), so it cannot be used to repair this — run the sync directly instead. Force a full re-sync (logged-in users are still preserved):
 
@@ -539,7 +546,7 @@ Not detected automatically: someone ran `lark-cli config init` by hand with a **
 ZYLOS_LARK_FORCE_CLI_INIT=1 node -e "import('$HOME/zylos/.claude/skills/lark/hooks/post-install-shared.js').then(m => m.syncCredentialsToLarkCli())"
 ```
 
-The same command without the variable re-syncs normally, e.g. after fixing `LARK_APP_ID` / `LARK_APP_SECRET` in `~/zylos/.env` or after the store was deleted. Deleting `~/zylos/components/lark/lark-cli-sync.json` also forces `config init` on the next sync run (that command, or the hooks of the next real lark upgrade).
+The same command without the variable re-syncs normally, for example after fixing `LARK_APP_ID` and `LARK_APP_SECRET` in `ZYLOS_DIR/.env` (default `~/zylos/.env`) or after the store was deleted. Deleting `ZYLOS_DIR/components/lark/lark-cli-sync.json` also forces `config init` on the next sync run (that command, or the hooks of the next real lark upgrade).
 
 ### Group @mentions ignored (bot identity unknown)
 

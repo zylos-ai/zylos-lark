@@ -5,7 +5,7 @@
  * Three idempotent steps that integrate lark-cli into zylos-lark:
  *   1. installLarkCliBinary()           - probe + version check + install/upgrade
  *   2. installLarkCliSkills(skillDir)   - probe + version check + install/upgrade
- *   3. syncCredentialsToLarkCli(opts)   - read ~/zylos/.env, delegate to
+ *   3. syncCredentialsToLarkCli(opts)   - read the Zylos .env, delegate to
  *                                          `lark-cli config init --app-secret-stdin`
  *                                          (skipped when unchanged; preserves
  *                                          logged-in users)
@@ -24,7 +24,7 @@ import path from 'path';
 import { execSync, execFileSync } from 'child_process';
 import { parse as parseDotenv } from 'dotenv';
 import { fileURLToPath } from 'url';
-import { DATA_DIR } from '../src/lib/config.js';
+import { DATA_DIR, ENV_PATH } from '../src/lib/config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,7 +63,6 @@ const EXPECTED_SUB_SKILLS = Object.freeze([
 ]);
 const LARK_BRAND = 'lark';
 const DEFAULT_LARK_LANG = 'zh';
-const DEFAULT_ENV_FILE = path.join(process.env.HOME || '', 'zylos/.env');
 const LOG_PREFIX = '[zylos-lark]';
 const SKILLS_VERSION_FILE = '.lark-cli-version';
 
@@ -490,11 +489,11 @@ function writeSyncState(stateFile, { appId, brand, appSecret }) {
  * Resolution order (first non-empty wins per field):
  *   appId / appSecret:
  *     1. opts.appId / opts.appSecret
- *     2. ~/zylos/.env  (parsed via dotenv.parse, no side effects on process.env)
+ *     2. ZYLOS_DIR/.env (default ~/zylos/.env, without changing process.env)
  *     3. process.env.LARK_APP_ID / LARK_APP_SECRET
  *   lang:
  *     1. opts.lang
- *     2. ~/zylos/.env  LARK_LANG
+ *     2. ZYLOS_DIR/.env  LARK_LANG
  *     3. process.env.LARK_LANG
  *     4. fallback 'zh'
  *
@@ -522,7 +521,7 @@ function writeSyncState(stateFile, { appId, brand, appSecret }) {
  * opts.stateFile, opts.keychainDir, opts.env.
  */
 export function syncCredentialsToLarkCli(opts = {}) {
-  let { appId, appSecret, lang, envFile = DEFAULT_ENV_FILE } = opts;
+  let { appId, appSecret, lang, envFile = ENV_PATH } = opts;
   const {
     execFile = execFileSync,
     configPath = getLarkCliConfigPath(),
@@ -544,10 +543,9 @@ export function syncCredentialsToLarkCli(opts = {}) {
 
   if (!appId || !appSecret) {
     console.warn(
-      `${LOG_PREFIX} LARK_APP_ID / LARK_APP_SECRET not found in ${envFile} ` +
-      `or process.env; skipping lark-cli keychain sync. ` +
-      `Add the variables to ${envFile}, then re-run the sync (see SKILL.md → Troubleshooting; ` +
-      `'zylos upgrade lark' only runs it when a newer version is installed).`
+      `${LOG_PREFIX} LARK_APP_ID or LARK_APP_SECRET is missing. Skipping lark-cli keychain sync. ` +
+      'On the host, set the variables in ZYLOS_DIR/.env (default ~/zylos/.env) and rerun the sync. ' +
+      'Sandbox install and upgrade hooks do not receive credentials. The service uses owner-approved sandbox env.'
     );
     return { skipped: true, reason: 'credentials_missing' };
   }

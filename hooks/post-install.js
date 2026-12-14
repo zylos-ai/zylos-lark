@@ -11,7 +11,7 @@
  * - Create default config.json
  * - Install lark-cli binary (npm install -g @larksuite/cli) if missing
  * - Install 20+ lark-cli sub-skills into references/ if missing
- * - Sync App credentials from ~/zylos/.env into lark-cli's keychain
+ * - Sync App credentials from the Zylos .env into lark-cli's keychain
  * - Prompt for verification token (terminal mode only, webhook transport only;
  *   the default websocket transport does not use it)
  *
@@ -83,7 +83,7 @@ installLarkCliBinary();
 console.log('\nEnsuring lark-cli sub-skills are installed...');
 installLarkCliSkills(SKILL_DIR);
 
-// 5. Sync App ID / Secret from ~/zylos/.env into lark-cli's keychain via
+// 5. Sync App ID / Secret from the Zylos .env into lark-cli's keychain via
 //    `lark-cli config init` (skipped when unchanged; users logged in via
 //    `lark-cli auth login` are preserved), so subsequent `--as bot` calls
 //    just work. ZYLOS_LARK_FORCE_CLI_INIT=1 forces a re-sync.

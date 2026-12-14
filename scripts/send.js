@@ -12,10 +12,9 @@
  *   1 - Error
  */
 
-import dotenv from 'dotenv';
+import '../src/lib/load-env.js';
 import fs from 'fs';
 import path from 'path';
-dotenv.config({ path: path.join(process.env.HOME, 'zylos/.env') });
 
 import { getConfig, getCredentials, DATA_DIR } from '../src/lib/config.js';
 import { cachedBotOpenId } from '../src/lib/bot-identity.js';

@@ -5,15 +5,12 @@
  * Webhook server for receiving Lark messages and routing to Claude.
  */
 
-import dotenv from 'dotenv';
+import './lib/load-env.js';
 import express from 'express';
 import crypto from 'crypto';
 import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-
-// Load .env from ~/zylos/.env (absolute path, not cwd-dependent)
-dotenv.config({ path: path.join(process.env.HOME, 'zylos/.env') });
 
 import { getConfig, watchConfig, saveConfig, stopWatching, DATA_DIR, getCredentials } from './lib/config.js';
 import { downloadImage, downloadFile, downloadAudio, sendMessage, replyToMessage, extractPermissionError, addReaction, removeReaction, listMessages } from './lib/message.js';

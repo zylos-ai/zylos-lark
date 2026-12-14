@@ -3,9 +3,7 @@
  * Lark CLI - Command line interface for the Lark API
  */
 
-import dotenv from 'dotenv';
-import path from 'path';
-dotenv.config({ path: path.join(process.env.HOME, 'zylos/.env') });
+import './lib/load-env.js';
 
 import { testAuth } from './lib/client.js';
 import { sendToGroup, sendToUser, listMessages, uploadImage, sendImage, uploadFile, sendFile, downloadImage, downloadFile } from './lib/message.js';
