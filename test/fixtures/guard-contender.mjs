@@ -4,15 +4,17 @@
  * barrier (GO_FILE appearing), then calls tryAcquire() and prints the verdict.
  * Env: STATE_FILE, GO_FILE, LOCK_MODE ('full' | 'none' | 'write-only', the
  * latter two are test-only mutants), WIDEN_MS (delay between read and write
- * inside the transaction, widening the race window identically for all modes).
+ * inside the transaction, widening the race window identically for all modes),
+ * LOCK_TIMEOUT_MS (optional lock wait budget for the contender).
  */
 import fs from 'node:fs';
 import { createRestartGuard } from '../../src/lib/transport/restart-guard.js';
 
-const { STATE_FILE, GO_FILE, LOCK_MODE = 'full', WIDEN_MS = '0' } = process.env;
+const { STATE_FILE, GO_FILE, LOCK_MODE = 'full', WIDEN_MS = '0', LOCK_TIMEOUT_MS } = process.env;
 const widen = Number(WIDEN_MS);
 const guard = createRestartGuard({
   file: STATE_FILE,
+  lockTimeoutMs: LOCK_TIMEOUT_MS === undefined ? undefined : Number(LOCK_TIMEOUT_MS),
   _lockMode: LOCK_MODE,
   _afterRead: widen > 0 ? () => new Promise((r) => setTimeout(r, widen)) : null,
 });
