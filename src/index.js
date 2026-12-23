@@ -1416,7 +1416,14 @@ async function handleMessageEvent(event) {
         return;
       }
       if (!VOICE_ENABLED) {
-        console.log('[lark] Group audio received but voice ASR not available, skipping');
+        const msg = formatMessage('group', senderName, '[语音转文字暂不支持，请发送文字]', contextMessages, null, {
+          quotedContent,
+          threadContext,
+          threadRootId,
+          groupName,
+          smartHint: false
+        });
+        sendToC4('lark', endpoint, msg, groupRejectReply, markCursorDelivered);
         return;
       }
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
