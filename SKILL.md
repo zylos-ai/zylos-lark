@@ -164,7 +164,8 @@ Use the module names below with `lark-cli skills read <module>`.
 Before running `lark-cli <module> <subcmd>`:
 
 1. Run `lark-cli skills list` and `lark-cli skills read <module>` to confirm exact subcommands, flags, and required vs. optional args.
-2. Run the command. In Sandbox mode, prefix each CLI invocation with `zylos component exec lark --`.
+2. If the module instructions reference additional documents under `references/`, read each relevant document with `lark-cli skills read <module> references/<file>`.
+3. Run the command. In Sandbox mode, prefix every CLI invocation above with `zylos component exec lark --`.
 
 Skipping step 1 risks calling wrong subcommand names or missing required flags — `lark-cli` is feature-rich and each module covers dozens of subcommands.
 
