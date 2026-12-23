@@ -45,10 +45,24 @@ config:
 
 next-steps: "The install flow has already started the service when these steps run. Lark checks the event settings when they are saved in the developer console (long-connection mode needs a live connection from the running service; a webhook Request URL needs the running service to answer Lark's challenge), so save them only once the service is up. 1) Read transport from ~/zylos/components/lark/config.json (default websocket; a fresh install has no transport key, so it is websocket). 2) WEBSOCKET (default): no Verification Token is needed; go to step 4. 3) WEBHOOK: if config.bot.verification_token is empty, the service exits at startup by design, so the start check above will have failed. a) Ask the user for the Verification Token (developer console Event Subscriptions page) and write it to config.bot.verification_token. b) Encrypt Key is optional; if provided, write it to config.bot.encrypt_key. c) Run pm2 restart zylos-lark and confirm it stays online. 4) With the service online, tell the user to open open.larksuite.com/app, enable the Bot capability, subscribe to im.message.receive_v1, and save how events arrive: WEBSOCKET: set the subscription mode to long connection. WEBHOOK: read domain from ~/zylos/.zylos/config.json and set Request URL https://{domain}/lark/webhook."
 
+bin:
+  lark-cli: node_modules/@larksuite/cli/scripts/run.js
+
 sandbox:
   env:
     - LARK_APP_ID
     - LARK_APP_SECRET
+  domains:
+    - open.larksuite.com
+    - "*.larksuite.com"
+    - github.com
+    - objects.githubusercontent.com
+    - release-assets.githubusercontent.com
+    - registry.npmmirror.com
+  dashboard_api:
+    - { action: groups.read, scope: own_channel }
+  public_web:
+    routes: [/lark/webhook]
 
 http_routes:
   - path: /lark/webhook
@@ -69,92 +83,88 @@ Depends on: comm-bridge (C4 message routing).
 
 ## Bundled Capability Modules (lark-cli)
 
-This skill bundles **27 capability modules** under `references/`, each operating against Lark via the `lark-cli` binary. **They are not auto-loaded as top-level skills** — Claude Code's skill discovery only scans top-level directories, and these sub-modules live inside this skill. The parent `SKILL.md` (this file) is the entry point.
+The component includes lark-cli with its capability modules. Use `lark-cli skills list` to discover modules and `lark-cli skills read <module>` to read their instructions before invoking commands.
 
-**How to use a module**: when a user's request maps to one of the modules below, `Read` that module's `SKILL.md` first to learn its exact commands/flags, then invoke `lark-cli <module> ...`.
-
-**Prerequisites** (installed automatically by `zylos add lark` / `zylos upgrade lark` — see `hooks/post-install-shared.js`):
-- `lark-cli` binary on PATH (`npm install -g @larksuite/cli`).
-- 27 sub-skill folders under `references/lark-*/` (`npx xc-skills add larksuite/cli`).
-- On the host, install and upgrade hooks sync App credentials from `ZYLOS_DIR/.env` (default `~/zylos/.env`) into the lark-cli keychain.
+- Host mode: run `lark-cli ...` directly.
+- Sandbox mode: run `zylos component exec lark -- lark-cli ...`, including the skills commands. Place files to upload in `~/zylos/workspace/share/lark/` and pass relative filenames. Download files to the same shared directory using relative output filenames.
+- Install and upgrade hooks verify the component-owned CLI. On the host, they sync App credentials from `ZYLOS_DIR/.env` (default `~/zylos/.env`) into the lark-cli keychain.
 
 A fresh sandbox install skips lark-cli credential sync until the owner approves the App ID and Secret in `sandbox.env`. After approval, the service and lifecycle hooks can read the projected values. A later upgrade or a credential sync rerun in the sandbox can use them.
 
-Sandbox hooks configure lark-cli in the sandbox HOME, which is temporary by default. With persistent HOME enabled, the CLI can reuse that state across sandbox runs. The agent's host-side lark-cli needs its own configuration. [Credential migration follow-up](https://github.com/zylos-ai/zylos-feishu/issues/63)
+Sandbox hooks configure lark-cli in the persistent sandbox HOME, where login state is retained across sandbox runs. The agent's host-side lark-cli needs its own configuration. [Credential migration follow-up](https://github.com/zylos-ai/zylos-feishu/issues/63)
 
 **Identity (`--as bot` vs `--as user`)**:
 
 > ⚠️ **Prefer user identity for content operations.** When querying or editing documents, wiki / knowledge bases, drive files, sheets, or Base via lark-cli, default to `--as user` (OAuth-authorized; 7-day rolling refresh token). The bot identity is not a member of any knowledge space and lacks drive scopes, so bot-identity content queries silently find nothing. Bot identity is appropriate for IM messaging operations.
 
 - `--as bot` works out of the box for app/tenant-level operations (IM messaging, contacts, events). No extra login needed.
-- `--as user` is the default for content operations (docs, wiki, drive, sheets, Base — see note above) and is required for surfaces tied to a real user's data (calendar, mail-write, tasks, attendance, OKR, minutes, VC-agent). The user runs `lark-cli auth login --domain <name>` once. On auth failure lark-cli exits with a `<domain>_user_login_required` error envelope; the agent should detect this and notify the owner of the login command.
+- `--as user` is the default for content operations (docs, wiki, drive, sheets, Base — see note above) and is required for surfaces tied to a real user's data (calendar, mail-write, tasks, attendance, OKR, minutes, VC-agent). In Host mode, the user runs `lark-cli auth login --domain <name>` once. In Sandbox mode, run `zylos component exec lark -- lark-cli auth login --no-wait --json`, send the login link to the user, and run the login command again after authorization. On auth failure lark-cli exits with a `<domain>_user_login_required` error envelope; the agent should detect this and notify the owner of the login command.
 
 ### Module Index
 
-Path prefix for all entries: `references/`
+Use the module names below with `lark-cli skills read <module>`.
 
 #### Messaging & people
 | Module | Use when… |
 |---|---|
-| `lark-im/SKILL.md` | Send/search messages, manage groups and members, upload/download media (chunked for large files) |
-| `lark-contact/SKILL.md` | Resolve names/emails ↔ open_ids; look up department / contact info |
+| `lark-im` | Send/search messages, manage groups and members, upload/download media (chunked for large files) |
+| `lark-contact` | Resolve names/emails ↔ open_ids; look up department / contact info |
 
 #### Docs & drive
 | Module | Use when… |
 |---|---|
-| `lark-doc/SKILL.md` | Lark Docs v2: create / fetch / update (DocxXML or Markdown); search Drive |
-| `lark-sheets/SKILL.md` | Spreadsheets: create, read/write cells, append rows, find |
-| `lark-slides/SKILL.md` | Presentations: create, read, page/element ops (XML protocol) |
-| `lark-markdown/SKILL.md` | Markdown file create / read / upload / edit |
-| `lark-drive/SKILL.md` | Drive files & folders: upload, download, copy, move, metadata |
-| `lark-wiki/SKILL.md` | Wiki: spaces, members, node hierarchy |
-| `lark-whiteboard/SKILL.md` | Whiteboards: query, export preview image, DSL edits |
+| `lark-doc` | Lark Docs v2: create / fetch / update (DocxXML or Markdown); search Drive |
+| `lark-sheets` | Spreadsheets: create, read/write cells, append rows, find |
+| `lark-slides` | Presentations: create, read, page/element ops (XML protocol) |
+| `lark-markdown` | Markdown file create / read / upload / edit |
+| `lark-drive` | Drive files & folders: upload, download, copy, move, metadata |
+| `lark-wiki` | Wiki: spaces, members, node hierarchy |
+| `lark-whiteboard` | Whiteboards: query, export preview image, DSL edits |
 
 #### Productivity
 | Module | Use when… |
 |---|---|
-| `lark-base/SKILL.md` | Base (multi-dim tables): search base, tables, fields, records, views, dashboards, forms, roles |
-| `lark-calendar/SKILL.md` | Calendar events: agenda, create, update, delete, attendees, reminders |
-| `lark-task/SKILL.md` | Task lists, subtasks, collaborators, status |
-| `lark-mail/SKILL.md` | Mail: draft / send / reply / forward / search; drafts, folders, labels, contacts, attachments, rules |
+| `lark-base` | Base (multi-dim tables): search base, tables, fields, records, views, dashboards, forms, roles |
+| `lark-calendar` | Calendar events: agenda, create, update, delete, attendees, reminders |
+| `lark-task` | Task lists, subtasks, collaborators, status |
+| `lark-mail` | Mail: draft / send / reply / forward / search; drafts, folders, labels, contacts, attachments, rules |
 
 #### HR / workflow
 | Module | Use when… |
 |---|---|
-| `lark-approval/SKILL.md` | Approval instances and tasks |
-| `lark-attendance/SKILL.md` | Personal attendance / clock-in records |
-| `lark-okr/SKILL.md` | OKR cycles, objectives, key results, alignment, metrics |
+| `lark-approval` | Approval instances and tasks |
+| `lark-attendance` | Personal attendance / clock-in records |
+| `lark-okr` | OKR cycles, objectives, key results, alignment, metrics |
 
 #### Meetings & A/V
 | Module | Use when… |
 |---|---|
-| `lark-vc/SKILL.md` | Video conferencing history, meeting summaries (notes/todos/chapters/transcripts), participant snapshots |
-| `lark-vc-agent/SKILL.md` | Have the bot join/leave a live meeting on the user's behalf; consume real-time events |
-| `lark-minutes/SKILL.md` | Minutes: list, basic info, transcripts, AI summaries |
-| `lark-note/SKILL.md` | Meeting notes (纪要): query note detail by note_id, get note_doc_token / verbatim_doc_token, read unified transcripts |
+| `lark-vc` | Video conferencing history, meeting summaries (notes/todos/chapters/transcripts), participant snapshots |
+| `lark-vc-agent` | Have the bot join/leave a live meeting on the user's behalf; consume real-time events |
+| `lark-minutes` | Minutes: list, basic info, transcripts, AI summaries |
+| `lark-note` | Meeting notes (纪要): query note detail by note_id, get note_doc_token / verbatim_doc_token, read unified transcripts |
 
 #### Apps & low-code
 | Module | Use when… |
 |---|---|
-| `lark-apps/SKILL.md` | Miaoda/Spark apps: create, publish HTML sites, local full-stack dev, cloud-based generation, DB ops, release management |
+| `lark-apps` | Miaoda/Spark apps: create, publish HTML sites, local full-stack dev, cloud-based generation, DB ops, release management |
 
 #### Workflows & platform
 | Module | Use when… |
 |---|---|
-| `lark-workflow-meeting-summary/SKILL.md` | Roll up meeting minutes over a time range |
-| `lark-workflow-standup-report/SKILL.md` | Orchestrate calendar + task into a standup summary |
-| `lark-event/SKILL.md` | Subscribe / consume real-time events as NDJSON streams |
-| `lark-openapi-explorer/SKILL.md` | Discover native OpenAPI endpoints not yet wrapped by CLI shortcuts |
-| `lark-skill-maker/SKILL.md` | Author new sub-skills wrapping lark-cli (atomic APIs or multi-step flows) |
-| `lark-shared/SKILL.md` | Shared utilities / types referenced by other modules (rarely invoked directly) |
+| `lark-workflow-meeting-summary` | Roll up meeting minutes over a time range |
+| `lark-workflow-standup-report` | Orchestrate calendar + task into a standup summary |
+| `lark-event` | Subscribe / consume real-time events as NDJSON streams |
+| `lark-openapi-explorer` | Discover native OpenAPI endpoints not yet wrapped by CLI shortcuts |
+| `lark-skill-maker` | Author new sub-skills wrapping lark-cli (atomic APIs or multi-step flows) |
+| `lark-shared` | Shared utilities / types referenced by other modules (rarely invoked directly) |
 
 ### Loading Convention
 
 Before running `lark-cli <module> <subcmd>`:
 
-1. Read `references/<module>/SKILL.md` to confirm exact subcommands, flags, and required vs. optional args.
-2. If that module's `SKILL.md` references additional docs under its own `references/` subdirectory, read those as well.
-3. Run the command.
+1. Run `lark-cli skills list` and `lark-cli skills read <module>` to confirm exact subcommands, flags, and required vs. optional args.
+2. Run the command. In Sandbox mode, prefix each CLI invocation with `zylos component exec lark --`.
 
 Skipping step 1 risks calling wrong subcommand names or missing required flags — `lark-cli` is feature-rich and each module covers dozens of subcommands.
 

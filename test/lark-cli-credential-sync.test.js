@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { fileURLToPath } from 'node:url';
 
 import {
   syncCredentialsToLarkCli,
@@ -127,7 +128,9 @@ describe('lark-cli credential sync: preserve logged-in users across config init'
   it('fresh install (no config.json): runs init, writes 0600 state without the plain secret', () => {
     const res = sync();
     assert.equal(calls.length, 1);
+    assert.equal(calls[0].file, process.execPath);
     assert.deepEqual(calls[0].args, [
+      fileURLToPath(new URL('../node_modules/@larksuite/cli/scripts/run.js', import.meta.url)),
       'config', 'init', '--app-id', APP_ID, '--app-secret-stdin', '--brand', 'lark', '--lang', 'zh',
     ]);
     assert.equal(calls[0].input, SECRET + '\n');

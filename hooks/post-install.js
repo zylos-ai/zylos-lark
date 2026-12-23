@@ -9,30 +9,24 @@
  * This hook handles lark-specific setup:
  * - Create subdirectories (logs, media)
  * - Create default config.json
- * - Install lark-cli binary (npm install -g @larksuite/cli) if missing
- * - Install 20+ lark-cli sub-skills into references/ if missing
+ * - Verify the component-owned lark-cli binary
  * - Sync App credentials from the Zylos .env into lark-cli's keychain
  * - Prompt for verification token (terminal mode only, webhook transport only;
  *   the default websocket transport does not use it)
  *
- * The three lark-cli steps are idempotent and abort the install on failure
+ * The two lark-cli steps are idempotent and abort the install on failure
  * (see docs/INTEGRATE-LARK-CLI.md §4.2, §4.4).
  */
 
 import fs from 'fs';
 import path from 'path';
 import readline from 'readline';
-import { fileURLToPath } from 'url';
 import { DATA_DIR, ZYLOS_DIR } from '../src/lib/config.js';
 import {
   installLarkCliBinary,
-  installLarkCliSkills,
   syncCredentialsToLarkCli,
 } from './post-install-shared.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const SKILL_DIR = path.resolve(__dirname, '..');
 
 // Minimal initial config - full defaults are in src/lib/config.js
 const INITIAL_CONFIG = {
@@ -79,18 +73,14 @@ if (!fs.existsSync(configPath)) {
 console.log('\nEnsuring lark-cli binary is installed...');
 installLarkCliBinary();
 
-// 4. Ensure lark-cli sub-skills are present under references/
-console.log('\nEnsuring lark-cli sub-skills are installed...');
-installLarkCliSkills(SKILL_DIR);
-
-// 5. Sync App ID / Secret from the Zylos .env into lark-cli's keychain via
+// 4. Sync App ID / Secret from the Zylos .env into lark-cli's keychain via
 //    `lark-cli config init` (skipped when unchanged; users logged in via
 //    `lark-cli auth login` are preserved), so subsequent `--as bot` calls
 //    just work. ZYLOS_LARK_FORCE_CLI_INIT=1 forces a re-sync.
 console.log('\nSyncing App credentials to lark-cli keychain...');
 syncCredentialsToLarkCli();
 
-// 6. Prompt for verification token (terminal mode, webhook transport only).
+// 5. Prompt for verification token (terminal mode, webhook transport only).
 //    The default websocket transport (long connection) does not use it.
 let transport = 'websocket';
 try {

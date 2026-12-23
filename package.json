@@ -28,6 +28,7 @@
     "node": ">=20.0.0"
   },
   "dependencies": {
+    "@larksuite/cli": "1.0.81",
     "@larksuiteoapi/node-sdk": "1.59.0",
     "axios": "^1.22.0",
     "dotenv": "^16.4.5",
