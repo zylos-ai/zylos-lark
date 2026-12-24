@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.7] - 2026-12-24
+
+### Fixed
+- Deliver files embedded in incoming rich-text posts along with their text.
+  Images, files, and folders share a ten-attachment limit. Downloads use
+  distinct paths, and a failed attachment leaves the rest of the post
+  deliverable. Smart groups without a bot mention receive metadata.
+
 ## [0.4.6] - 2026-12-15
 
 ### Changed
