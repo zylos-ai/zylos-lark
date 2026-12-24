@@ -37,6 +37,11 @@ export function extractPostAttachments(content) {
   return attachments;
 }
 
+export function getMixedPostAttachments(content) {
+  const attachments = extractPostAttachments(content);
+  return attachments.some(item => item.type !== 'image') ? attachments : null;
+}
+
 export function applyAttachmentCap(items, limit = POST_ATTACHMENT_LIMIT) {
   return { kept: items.slice(0, limit), omitted: Math.max(0, items.length - limit) };
 }
@@ -49,7 +54,7 @@ export async function processPostAttachments({ messageId, items, download, build
 
   for (const [index, item] of kept.entries()) {
     if (item.type === 'folder') {
-      lines.push(`[folder: ${item.name}（文件夹无法下载，请单独发送其中的文件）]`);
+      lines.push(`[folder: ${item.name} (folders cannot be downloaded. Ask the sender to send the files inside separately)]`);
       continue;
     }
     if (mode === 'smart') {
@@ -79,6 +84,6 @@ export async function processPostAttachments({ messageId, items, download, build
     lines.push(`[${item.type} download failed: ${item.name}]`);
   }
 
-  if (omitted > 0) lines.push(`另有 ${omitted} 个附件未处理`);
+  if (omitted > 0) lines.push(`[${omitted} more attachments not processed]`);
   return { lines, paths, failures };
 }

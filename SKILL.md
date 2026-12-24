@@ -1,6 +1,6 @@
 ---
 name: lark
-version: 0.4.6
+version: 0.4.7
 description: >-
   Lark (international) channel; for Feishu (飞书, China) use the feishu
   component. Use to reply to or send messages and media to Lark users or groups,
