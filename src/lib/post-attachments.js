@@ -41,7 +41,7 @@ export function applyAttachmentCap(items, limit = POST_ATTACHMENT_LIMIT) {
   return { kept: items.slice(0, limit), omitted: Math.max(0, items.length - limit) };
 }
 
-export async function processPostAttachments({ messageId, items, download, buildPath, mode }) {
+export async function processPostAttachments({ messageId, items, download, buildPath, mode, onFailure }) {
   const { kept, omitted } = applyAttachmentCap(items);
   const lines = [];
   const paths = [];
@@ -59,6 +59,7 @@ export async function processPostAttachments({ messageId, items, download, build
       continue;
     }
 
+    let reason;
     try {
       const localPath = buildPath(item.name, index + 1);
       const result = await download(messageId, item, localPath);
@@ -69,11 +70,13 @@ export async function processPostAttachments({ messageId, items, download, build
           : `[file: ${item.name}, saved: ${localPath}]`);
         continue;
       }
-    } catch {
-      // A rejected path or download only affects this attachment.
+      reason = result?.message || 'Download did not return a reason';
+    } catch (error) {
+      reason = error?.message ?? String(error);
     }
+    onFailure?.(item, reason);
     failures.push(item);
-    lines.push(`[file download failed: ${item.name}]`);
+    lines.push(`[${item.type} download failed: ${item.name}]`);
   }
 
   if (omitted > 0) lines.push(`另有 ${omitted} 个附件未处理`);

@@ -160,8 +160,6 @@ Skipping step 1 risks calling wrong subcommand names or missing required flags â
 
 ## Sending Messages
 
-Older clients may send incoming files and their accompanying text as two separate messages.
-
 Send attachments per the comm-bridge rules. Lark includes images in the first
 body message and sends each ordinary file as a native file message afterward.
 
@@ -254,6 +252,10 @@ $ADM migrate-groups                           # Migrate legacy group config to n
 ```
 
 After changes, restart: `pm2 restart zylos-lark`
+
+## Receiving Messages
+
+Older clients may send incoming files and their accompanying text as two separate messages.
 
 ## Downloading Media by Resource Key
 

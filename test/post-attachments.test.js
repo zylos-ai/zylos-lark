@@ -45,6 +45,7 @@ function createHarness({ mediaDir = '/test-media', smart = false, allowed = true
   const deliveries = [];
   const requests = [];
   const historyEntries = [];
+  const errors = [];
   const noop = () => {};
   const yes = () => true;
   const captureDownload = (type) => async (messageId, key, localPath) => {
@@ -54,7 +55,7 @@ function createHarness({ mediaDir = '/test-media', smart = false, allowed = true
   const sandbox = {
     ...postAttachments, crypto, path, MEDIA_DIR: mediaDir,
     Date: class extends Date { constructor() { super('2026-01-01T00:00:00.000Z'); } },
-    console: { log: noop, warn: noop, error: noop },
+    console: { log: noop, warn: noop, error: (...args) => errors.push(args) },
     config: { owner: { bound: true } },
     botIdentity: { ensureForMessage: noop, openId: 'ou_bot' },
     buildEndpoint: () => 'test-endpoint',
@@ -88,7 +89,7 @@ function createHarness({ mediaDir = '/test-media', smart = false, allowed = true
   const api = vm.runInNewContext(functions.join('\n') + '\n({ handle: ' + handler
     + ', parseMessageItemText, getContextWithFallback })', sandbox);
   return {
-    deliveries, requests, historyEntries,
+    deliveries, requests, historyEntries, errors,
     dispatch: event => api.handle(isLark ? event : event.event),
     parseMessageItemText: api.parseMessageItemText,
     loadHistory: () => api.getContextWithFallback('test-chat', 'om_current'),
@@ -141,17 +142,25 @@ for (const chatType of ['p2p', 'group']) {
     assert.deepEqual(harness.deliveries, [expected + ' ---- file: ' + localPath]);
   });
 
-  test(chatType + ' delivers the caption and second file when the first download fails', async () => {
-    const harness = createHarness({ download: key => ({ success: key !== 'first' }) });
+  test(chatType + ' delivers the caption and remaining file after image and file failures', async () => {
+    const harness = createHarness({
+      download: key => key === 'second' ? { success: true } : { success: false, message: key + ' unavailable' },
+    });
     await harness.dispatch(inbound(chatType, 'post', {
-      content: [[caption]],
+      content: [[caption, { tag: 'img', image_key: 'img_example' }]],
       files: [file('first', 'first.pdf'), file('second', 'second.pdf')],
     }));
-    assert.deepEqual(harness.requests.map(item => item.key), ['first', 'second']);
-    const secondPath = harness.requests[1].localPath;
+    assert.deepEqual(harness.requests.map(item => item.key), ['img_example', 'first', 'second']);
+    const secondPath = harness.requests[2].localPath;
     const expected = expectedLegacyDelivery(chatType, 'Before &lt; &amp; after')
-      .replace('\n</current-message>', '\n[file download failed: first.pdf]\n[file: second.pdf, saved: ' + secondPath + ']\n</current-message>');
+      .replace('\n</current-message>',
+        '\n[image download failed: image.jpg]\n[file download failed: first.pdf]\n[file: second.pdf, saved: '
+        + secondPath + ']\n</current-message>');
     assert.deepEqual(harness.deliveries, [expected + ' ---- file: ' + secondPath]);
+    assert.deepEqual(harness.errors, [
+      ['[' + platform + '] Post image download failed:', 'img_example unavailable'],
+      ['[' + platform + '] Post file download failed:', 'first unavailable'],
+    ]);
   });
 
   test(chatType + ' rejects a disallowed sender before downloads', async () => {
@@ -259,8 +268,10 @@ test('existing safe path builder confines a traversal-like name to the media dir
 
 test('a path rejection and a thrown download each leave later attachments usable', async () => {
   const items = extractPostAttachments({ files: [file('path', 'bad path'), file('download', 'bad download'), file('ok', 'good')] });
+  const reasons = [];
   const result = await processPostAttachments({
     messageId: 'om_example', items,
+    onFailure: (_item, reason) => reasons.push(reason),
     buildPath: name => {
       if (name === 'bad path') throw new Error('invalid path');
       return '/' + name;
@@ -272,5 +283,6 @@ test('a path rejection and a thrown download each leave later attachments usable
   });
   assert.deepEqual(result.paths, ['/good']);
   assert.deepEqual(result.failures, items.slice(0, 2));
+  assert.deepEqual(reasons, ['invalid path', 'download failed']);
   assert.deepEqual(result.lines, ['[file download failed: bad path]', '[file download failed: bad download]', '[file: good, saved: /good]']);
 });
