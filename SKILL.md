@@ -59,6 +59,7 @@ sandbox:
     - objects.githubusercontent.com
     - release-assets.githubusercontent.com
     - registry.npmmirror.com
+    - cdn.npmmirror.com
   dashboard_api:
     - { action: groups.read, scope: own_channel }
   public_web:
