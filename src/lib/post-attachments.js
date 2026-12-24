@@ -13,7 +13,7 @@ export function extractPostAttachments(content) {
 
     for (const element of paragraph) {
       if (element?.tag === 'img' && hasKey(element.image_key)) {
-        images.push({ type: 'image', key: element.image_key, name: 'image.jpg' });
+        images.push({ type: 'image', key: element.image_key, name: 'image.png' });
       } else if (element?.tag === 'file') {
         inlineFiles.push(element);
       }
@@ -46,7 +46,33 @@ export function applyAttachmentCap(items, limit = POST_ATTACHMENT_LIMIT) {
   return { kept: items.slice(0, limit), omitted: Math.max(0, items.length - limit) };
 }
 
+function describeFolder(item) {
+  return `[folder: ${item.name} (folders cannot be downloaded. Ask the sender to send the files inside separately)]`;
+}
+
+function appendOverflow(lines, omitted) {
+  if (omitted > 0) {
+    const noun = omitted === 1 ? 'attachment' : 'attachments';
+    lines.push(`[${omitted} more ${noun} not processed]`);
+  }
+}
+
+export function describePostAttachments(items, messageId) {
+  const { kept, omitted } = applyAttachmentCap(items);
+  const lines = kept.map(item => {
+    if (item.type === 'folder') return describeFolder(item);
+    if (item.type === 'image') return `[image, image_key: ${item.key}, msg_id: ${messageId}]`;
+    return `[file: ${item.name}, file_key: ${item.key}, msg_id: ${messageId}]`;
+  });
+  appendOverflow(lines, omitted);
+  return lines;
+}
+
 export async function processPostAttachments({ messageId, items, download, buildPath, mode, onFailure }) {
+  if (mode === 'smart') {
+    return { lines: describePostAttachments(items, messageId), paths: [], failures: [] };
+  }
+
   const { kept, omitted } = applyAttachmentCap(items);
   const lines = [];
   const paths = [];
@@ -54,13 +80,7 @@ export async function processPostAttachments({ messageId, items, download, build
 
   for (const [index, item] of kept.entries()) {
     if (item.type === 'folder') {
-      lines.push(`[folder: ${item.name} (folders cannot be downloaded. Ask the sender to send the files inside separately)]`);
-      continue;
-    }
-    if (mode === 'smart') {
-      lines.push(item.type === 'image'
-        ? `[image, image_key: ${item.key}, msg_id: ${messageId}]`
-        : `[file: ${item.name}, file_key: ${item.key}, msg_id: ${messageId}]`);
+      lines.push(describeFolder(item));
       continue;
     }
 
@@ -84,6 +104,6 @@ export async function processPostAttachments({ messageId, items, download, build
     lines.push(`[${item.type} download failed: ${item.name}]`);
   }
 
-  if (omitted > 0) lines.push(`[${omitted} more attachments not processed]`);
+  appendOverflow(lines, omitted);
   return { lines, paths, failures };
 }

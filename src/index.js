@@ -14,7 +14,7 @@ import path from 'path';
 
 import { getConfig, watchConfig, saveConfig, stopWatching, DATA_DIR, getCredentials } from './lib/config.js';
 import { downloadImage, downloadFile, downloadAudio, sendMessage, replyToMessage, extractPermissionError, addReaction, removeReaction, listMessages } from './lib/message.js';
-import { applyAttachmentCap, getMixedPostAttachments, processPostAttachments } from './lib/post-attachments.js';
+import { describePostAttachments, getMixedPostAttachments, processPostAttachments } from './lib/post-attachments.js';
 import { extractInteractiveText } from './lib/card-text.js';
 import { getUserInfo } from './lib/contact.js';
 import { listChatMembers } from './lib/chat.js';
@@ -984,13 +984,7 @@ function extractPostBodyText(content, messageId, attachments) {
 }
 
 function appendPostMetadata(text, attachments, messageId) {
-  const { kept, omitted } = applyAttachmentCap(attachments);
-  const lines = kept.map(item => {
-    if (item.type === 'image') return `[image, image_key: ${item.key}, msg_id: ${messageId}]`;
-    if (item.type === 'folder') return `[folder: ${item.name} (folders cannot be downloaded. Ask the sender to send the files inside separately)]`;
-    return `[file: ${item.name}, file_key: ${item.key}, msg_id: ${messageId}]`;
-  });
-  if (omitted > 0) lines.push(`[${omitted} more attachments not processed]`);
+  const lines = describePostAttachments(attachments, messageId);
   return [text, ...lines].filter(Boolean).join('\n');
 }
 

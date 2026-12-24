@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import test from 'node:test';
-import { getMixedPostAttachments, processPostAttachments } from '../src/lib/post-attachments.js';
+import { describePostAttachments, getMixedPostAttachments, processPostAttachments } from '../src/lib/post-attachments.js';
 
 const file = (file_key, file_name, is_folder = false) => ({ file_key, file_name, is_folder });
 const image = image_key => ({ tag: 'img', image_key });
@@ -57,7 +54,7 @@ test('invalid attachment keys use no slots in the cap', async () => {
   const { paths } = await processPostAttachments({
     messageId: 'om_example', items, buildPath, download: async () => ({ success: true }),
   });
-  assert.deepEqual(paths, ['/1-image.jpg', '/2-report.pdf']);
+  assert.deepEqual(paths, ['/1-image.png', '/2-report.pdf']);
 });
 
 test('images, files and folders share ten slots in display order with an overflow count', async () => {
@@ -117,9 +114,10 @@ test('attachment failures report their type and reason and allow later downloads
 });
 
 test('smart mode supplies metadata without creating paths or downloading', async () => {
+  const extraFiles = Array.from({ length: 8 }, (_, index) => file(`extra${index}`, `extra${index}.pdf`));
   const items = getMixedPostAttachments({
     content: [[image('picture')]],
-    files: [file('report', 'report.pdf'), file('folder', 'reports', true)],
+    files: [file('report', 'report.pdf'), file('folder', 'reports', true), ...extraFiles],
   });
   const { lines, paths, failures } = await processPostAttachments({
     messageId: 'om_example', items, mode: 'smart',
@@ -129,26 +127,28 @@ test('smart mode supplies metadata without creating paths or downloading', async
   });
   assert.deepEqual(paths, []);
   assert.deepEqual(failures, []);
-  assert.equal(lines.length, 3);
+  assert.deepEqual(lines, describePostAttachments(items, 'om_example'));
+  assert.equal(lines.length, 11);
   assert.match(lines[0], /image_key: picture, msg_id: om_example/);
   assert.match(lines[1], /file_key: report, msg_id: om_example/);
   assert.match(lines[2], /^\[folder: reports/);
+  assert.match(lines[9], /file_key: extra6\b/);
+  assert.equal(lines[10], '[1 more attachment not processed]');
 });
 
-test('duplicate names get different slots and retain separate file contents', async t => {
-  const mediaDir = mkdtempSync(path.join(os.tmpdir(), 'post-attachments-'));
-  t.after(() => rmSync(mediaDir, { recursive: true, force: true }));
+test('each attachment slot passes its own path to download and reports that path', async () => {
   const items = getMixedPostAttachments({
-    files: [file('first', '报表.xlsx'), file('second', '报表.xlsx'), file('third', '清单.xlsx')],
+    files: [file('first', 'report.pdf'), file('second', 'report.pdf')],
   });
-  const { paths } = await processPostAttachments({
-    messageId: 'om_example', items,
-    buildPath: (name, index) => path.join(mediaDir, index + '-' + name.replace(/[^a-zA-Z0-9_.-]/g, '_')),
-    download: async (_id, item, localPath) => {
-      writeFileSync(localPath, item.key);
+  const requestedPaths = [];
+  const { lines, paths } = await processPostAttachments({
+    messageId: 'om_example', items, buildPath,
+    download: async (_id, _item, localPath) => {
+      requestedPaths.push(localPath);
       return { success: true };
     },
   });
-  assert.equal(new Set(paths).size, 3);
-  assert.deepEqual(paths.map(localPath => readFileSync(localPath, 'utf8')), ['first', 'second', 'third']);
+  assert.equal(new Set(requestedPaths).size, 2);
+  assert.deepEqual(paths, requestedPaths);
+  assert.deepEqual(lines, requestedPaths.map(localPath => `[file: report.pdf, saved: ${localPath}]`));
 });
