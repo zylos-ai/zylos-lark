@@ -17,6 +17,8 @@ test('only posts with a valid file or folder use mixed attachment handling', () 
   }
   assert.deepEqual(getMixedPostAttachments({ content: [[{ tag: 'file', ...file('inline', 'inline.pdf') }]] }),
     [{ type: 'file', key: 'inline', name: 'inline.pdf' }]);
+  assert.deepEqual(getMixedPostAttachments({ files: [file('dir', 'reports', true)] }),
+    [{ type: 'folder', key: 'dir', name: 'reports' }]);
 });
 
 test('top-level files can be attached without a nonempty content paragraph', () => {
