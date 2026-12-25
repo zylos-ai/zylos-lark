@@ -7,11 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.4.7] - 2026-12-24
 
+### Changed
+- **App credentials from the Zylos environment** (#143). Load
+  `LARK_APP_ID` and `LARK_APP_SECRET` from `ZYLOS_DIR/.env` (defaulting to
+  `~/zylos/.env`) while preserving values already set in the process
+  environment. The sandbox requests both variables.
+
 ### Fixed
 - Deliver files embedded in incoming rich-text posts along with their text.
   Images, files, and folders share a ten-attachment limit. Downloads use
   distinct paths, and a failed attachment leaves the rest of the post
   deliverable. Smart groups without a bot mention receive metadata.
+- **Environment proxy for direct Lark requests** (#145, related to #144).
+  Token lookup and image, file, and audio transfers use Axios's default proxy
+  handling, including environment proxy settings, when the component has no
+  complete, enabled proxy configuration. Updated Axios to `^1.22.0`.
+- **Environment proxy for the Lark WebSocket** (#147, related to #146).
+  The WebSocket's HTTPS agent honors environment proxy settings, allowing the
+  bot to connect through the sandbox proxy.
 
 ## [0.4.6] - 2026-12-15
 
