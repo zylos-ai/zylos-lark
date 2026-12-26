@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.8]
+
+### Fixed
+- Allow sandbox installs and upgrades by skipping lark-cli integration when
+  the Core host gateway socket is present. Host hooks still run the integration.
+- Remove the lifecycle hook check that called `zylos --version`.
+
 ## [0.4.7] - 2026-12-24
 
 ### Fixed
@@ -591,11 +598,10 @@ These also apply on older Cores:
 
 ### Compatibility
 
-- **Requires zylos-core > 0.5.0** (0.5.0 itself is not enough). The
-  post-upgrade hook checks the installed core version on first run and
-  aborts with a clear message if the core is 0.5.0 or older. Unknown /
-  unparsable core versions also abort (fail-closed). Run
-  `zylos upgrade --self` first, then `zylos upgrade lark` (#78).
+- The post-upgrade hook added a check for **zylos-core > 0.5.0**.
+  It aborted on Core 0.5.0 or earlier and on unknown or unparsable Core
+  versions. The hook advised running `zylos upgrade --self` before
+  `zylos upgrade lark` (#78). Lark 0.4.8 removed this hook check.
 
 ### Added
 - **Bundled lark-cli integration**: `npm install -g @larksuite/cli@1.0.41`
