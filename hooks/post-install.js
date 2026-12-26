@@ -15,7 +15,7 @@
  * - Prompt for verification token (terminal mode only, webhook transport only;
  *   the default websocket transport does not use it)
  *
- * The three lark-cli steps are idempotent and abort the install on failure
+ * On the host, the three lark-cli steps are idempotent and abort the install on failure
  * (see docs/INTEGRATE-LARK-CLI.md §4.2, §4.4).
  */
 
@@ -25,6 +25,7 @@ import readline from 'readline';
 import { fileURLToPath } from 'url';
 import { DATA_DIR, ZYLOS_DIR } from '../src/lib/config.js';
 import {
+  isSandboxHook,
   installLarkCliBinary,
   installLarkCliSkills,
   syncCredentialsToLarkCli,
@@ -75,20 +76,24 @@ if (!fs.existsSync(configPath)) {
   console.log('\nConfig already exists, skipping.');
 }
 
-// 3. Ensure lark-cli binary is installed
-console.log('\nEnsuring lark-cli binary is installed...');
-installLarkCliBinary();
+if (isSandboxHook()) {
+  console.log('[zylos-lark] Running in a sandbox: skipping lark-cli integration (see zylos-lark#140).');
+} else {
+  // 3. Ensure lark-cli binary is installed
+  console.log('\nEnsuring lark-cli binary is installed...');
+  installLarkCliBinary();
 
-// 4. Ensure lark-cli sub-skills are present under references/
-console.log('\nEnsuring lark-cli sub-skills are installed...');
-installLarkCliSkills(SKILL_DIR);
+  // 4. Ensure lark-cli sub-skills are present under references/
+  console.log('\nEnsuring lark-cli sub-skills are installed...');
+  installLarkCliSkills(SKILL_DIR);
 
-// 5. Sync App ID / Secret from the Zylos .env into lark-cli's keychain via
-//    `lark-cli config init` (skipped when unchanged; users logged in via
-//    `lark-cli auth login` are preserved), so subsequent `--as bot` calls
-//    just work. ZYLOS_LARK_FORCE_CLI_INIT=1 forces a re-sync.
-console.log('\nSyncing App credentials to lark-cli keychain...');
-syncCredentialsToLarkCli();
+  // 5. Sync App ID / Secret from the Zylos .env into lark-cli's keychain via
+  //    `lark-cli config init` (skipped when unchanged; users logged in via
+  //    `lark-cli auth login` are preserved), so subsequent `--as bot` calls
+  //    just work. ZYLOS_LARK_FORCE_CLI_INIT=1 forces a re-sync.
+  console.log('\nSyncing App credentials to lark-cli keychain...');
+  syncCredentialsToLarkCli();
+}
 
 // 6. Prompt for verification token (terminal mode, webhook transport only).
 //    The default websocket transport (long connection) does not use it.

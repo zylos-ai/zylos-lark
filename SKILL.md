@@ -1,6 +1,6 @@
 ---
 name: lark
-version: 0.4.7
+version: 0.4.8
 description: >-
   Lark (international) channel; for Feishu (飞书, China) use the feishu
   component. Use to reply to or send messages and media to Lark users or groups,
@@ -69,18 +69,16 @@ Depends on: comm-bridge (C4 message routing).
 
 ## Bundled Capability Modules (lark-cli)
 
-This skill bundles **27 capability modules** under `references/`, each operating against Lark via the `lark-cli` binary. **They are not auto-loaded as top-level skills** — Claude Code's skill discovery only scans top-level directories, and these sub-modules live inside this skill. The parent `SKILL.md` (this file) is the entry point.
+On host installs, this skill bundles **27 capability modules** under `references/`, each operating against Lark via the `lark-cli` binary. **They are not auto-loaded as top-level skills** — Claude Code's skill discovery only scans top-level directories, and these sub-modules live inside this skill. The parent `SKILL.md` (this file) is the entry point.
 
 **How to use a module**: when a user's request maps to one of the modules below, `Read` that module's `SKILL.md` first to learn its exact commands/flags, then invoke `lark-cli <module> ...`.
 
-**Prerequisites** (installed automatically by `zylos add lark` / `zylos upgrade lark` — see `hooks/post-install-shared.js`):
+On the host, **prerequisites** (installed automatically by `zylos add lark` / `zylos upgrade lark` — see `hooks/post-install-shared.js`):
 - `lark-cli` binary on PATH (`npm install -g @larksuite/cli`).
 - 27 sub-skill folders under `references/lark-*/` (`npx xc-skills add larksuite/cli`).
 - On the host, install and upgrade hooks sync App credentials from `ZYLOS_DIR/.env` (default `~/zylos/.env`) into the lark-cli keychain.
 
-A fresh sandbox install skips lark-cli credential sync until the owner approves the App ID and Secret in `sandbox.env`. After approval, the service and lifecycle hooks can read the projected values. A later upgrade or a credential sync rerun in the sandbox can use them.
-
-Sandbox hooks configure lark-cli in the sandbox HOME, which is temporary by default. With persistent HOME enabled, the CLI can reuse that state across sandbox runs. The agent's host-side lark-cli needs its own configuration. [Credential migration follow-up](https://github.com/zylos-ai/zylos-feishu/issues/63)
+Sandbox installs and upgrades skip lark-cli binary installation, capability module installation, and credential sync. The messaging service uses the App ID and Secret approved in sandbox env. Host-side lark-cli uses its own configuration. [Sandbox lark-cli integration](https://github.com/zylos-ai/zylos-lark/issues/140)
 
 **Identity (`--as bot` vs `--as user`)**:
 

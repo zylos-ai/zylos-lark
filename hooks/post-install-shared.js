@@ -66,6 +66,11 @@ const DEFAULT_LARK_LANG = 'zh';
 const LOG_PREFIX = '[zylos-lark]';
 const SKILLS_VERSION_FILE = '.lark-cli-version';
 
+// Core mounts the host gateway socket for sandbox lifecycle hooks.
+export function isSandboxHook(socketPath = '/zylos/sock/host.sock') {
+  return fs.existsSync(socketPath);
+}
+
 /**
  * Read the target lark-cli version from package.json `larkCli.version`.
  * Falls back to FALLBACK_VERSION for old package.json without the field.
@@ -544,9 +549,7 @@ export function syncCredentialsToLarkCli(opts = {}) {
   if (!appId || !appSecret) {
     console.warn(
       `${LOG_PREFIX} LARK_APP_ID or LARK_APP_SECRET is missing. Skipping lark-cli keychain sync. ` +
-      'On the host, set the variables in ZYLOS_DIR/.env (default ~/zylos/.env) and rerun the sync. ' +
-      'On a fresh sandbox install, credential sync waits for owner approval of sandbox env. ' +
-      'After approval, the service can authenticate and a later upgrade or sync rerun can read the credentials.'
+      'On the host, set the variables in ZYLOS_DIR/.env (default ~/zylos/.env) and rerun the sync.'
     );
     return { skipped: true, reason: 'credentials_missing' };
   }

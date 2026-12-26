@@ -16,62 +16,14 @@
 
 import fs from 'fs';
 import path from 'path';
-import { execSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { DATA_DIR } from '../src/lib/config.js';
 import {
+  isSandboxHook,
   installLarkCliBinary,
   installLarkCliSkills,
   syncCredentialsToLarkCli,
 } from './post-install-shared.js';
-
-const MIN_CORE_VERSION = '0.5.0';
-
-function readCoreVersion() {
-  try {
-    return execSync('zylos --version', {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
-  } catch {
-    return null;
-  }
-}
-
-function semverGt(a, b) {
-  const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
-  const pb = b.split('.').map((n) => parseInt(n, 10) || 0);
-  for (let i = 0; i < 3; i++) {
-    if ((pa[i] || 0) > (pb[i] || 0)) return true;
-    if ((pa[i] || 0) < (pb[i] || 0)) return false;
-  }
-  return false;
-}
-
-// Compatibility guard: zylos-lark >= 0.3.0 requires zylos-core strictly
-// newer than 0.5.0. 0.5.0 itself is not enough — it misses pipeline
-// behavior this hook relies on. Abort the post-upgrade work early with
-// a clear message rather than letting the upgrade silently produce a
-// broken install. Fails closed: an unknown / unparsable core version
-// also aborts, since continuing on an incompatible core would leave a
-// half-upgraded state.
-const coreVersion = readCoreVersion();
-if (!coreVersion) {
-  console.error(
-    `[post-upgrade] zylos-lark requires zylos-core > ${MIN_CORE_VERSION}, but \`zylos --version\` could not be read.`
-  );
-  console.error(
-    '[post-upgrade] Aborting to avoid a half-upgraded state. Please run: zylos upgrade --self  (then retry).'
-  );
-  process.exit(1);
-}
-if (!semverGt(coreVersion, MIN_CORE_VERSION)) {
-  console.error(
-    `[post-upgrade] zylos-lark requires zylos-core > ${MIN_CORE_VERSION}, found ${coreVersion}.`
-  );
-  console.error('[post-upgrade] Please run: zylos upgrade --self  (then retry).');
-  process.exit(1);
-}
 
 function timestampSuffix() {
   return new Date().toISOString().replace(/[:.]/g, '-');
@@ -374,14 +326,18 @@ if (fs.existsSync(configPath)) {
 //
 // On failure: hard-fail with exit(1) to abort the upgrade, matching the
 // config migration block above and §4.4 "abort + rollback" policy.
-console.log('\nEnsuring lark-cli integration is in place...');
-try {
-  installLarkCliBinary();
-  installLarkCliSkills(SKILL_DIR);
-  syncCredentialsToLarkCli();
-} catch (err) {
-  console.error('lark-cli integration migration failed:', err.message);
-  process.exit(1);
+if (isSandboxHook()) {
+  console.log('[zylos-lark] Running in a sandbox: skipping lark-cli integration (see zylos-lark#140).');
+} else {
+  console.log('\nEnsuring lark-cli integration is in place...');
+  try {
+    installLarkCliBinary();
+    installLarkCliSkills(SKILL_DIR);
+    syncCredentialsToLarkCli();
+  } catch (err) {
+    console.error('lark-cli integration migration failed:', err.message);
+    process.exit(1);
+  }
 }
 
 console.log('\n[post-upgrade] Complete!');
