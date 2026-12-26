@@ -77,7 +77,7 @@ if (!fs.existsSync(configPath)) {
 }
 
 if (isSandboxHook()) {
-  console.log('[zylos-lark] 沙箱安装暂不集成 lark-cli，见 lark#140。');
+  console.log('[zylos-lark] Running in a sandbox: skipping lark-cli integration (see zylos-lark#140).');
 } else {
   // 3. Ensure lark-cli binary is installed
   console.log('\nEnsuring lark-cli binary is installed...');

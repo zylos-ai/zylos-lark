@@ -327,7 +327,7 @@ if (fs.existsSync(configPath)) {
 // On failure: hard-fail with exit(1) to abort the upgrade, matching the
 // config migration block above and §4.4 "abort + rollback" policy.
 if (isSandboxHook()) {
-  console.log('[zylos-lark] 沙箱安装暂不集成 lark-cli，见 lark#140。');
+  console.log('[zylos-lark] Running in a sandbox: skipping lark-cli integration (see zylos-lark#140).');
 } else {
   console.log('\nEnsuring lark-cli integration is in place...');
   try {
