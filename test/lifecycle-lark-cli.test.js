@@ -73,6 +73,7 @@ function runHook(t, hook, { sandbox = false, rootAtZylos = false, failSync = fal
     await import('./hooks/' + process.env.TEST_HOOK + '.js');
   `], {
     cwd: fixture,
+    timeout: 10000,
     encoding: 'utf8',
     env: {
       HOME: fixture,
