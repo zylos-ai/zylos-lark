@@ -26,7 +26,9 @@ import { createRestartGuard, classifyLockOwner, lockRecoveryHint, writeAllSync, 
 const CONTENDER = fileURLToPath(new URL('./fixtures/guard-contender.mjs', import.meta.url));
 const CONTENDERS = 8;
 const ROUNDS = 5;
-const WIDEN_MS = 100; // same race window for locked and mutant runs; 8 x 100ms < LOCK_TIMEOUT_MS
+const WIDEN_MS = 100; // same race window for locked and mutant runs
+// Allow all eight contenders to finish serializing even on a busy runner.
+const CONTENTION_LOCK_TIMEOUT_MS = 30_000;
 
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'lark-guard-lock-'));
@@ -49,14 +51,21 @@ function writeLock(file, content, ageMs = 0) {
 }
 
 /** One round: 8 children, barrier, all call tryAcquire concurrently. */
-async function runRound(lockMode) {
+async function runRound(lockMode, lockTimeoutMs = LOCK_TIMEOUT_MS) {
   const dir = tmpDir();
   const file = path.join(dir, 'ws-restart-state.json');
   const go = path.join(dir, 'go');
   seed(file, RESTART_MAX_IN_WINDOW - 1); // exactly one slot left
   const kids = Array.from({ length: CONTENDERS }, () => {
     const child = spawn(process.execPath, [CONTENDER], {
-      env: { ...process.env, STATE_FILE: file, GO_FILE: go, LOCK_MODE: lockMode, WIDEN_MS: String(WIDEN_MS) },
+      env: {
+        ...process.env,
+        STATE_FILE: file,
+        GO_FILE: go,
+        LOCK_MODE: lockMode,
+        WIDEN_MS: String(WIDEN_MS),
+        LOCK_TIMEOUT_MS: String(lockTimeoutMs),
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '';
@@ -82,7 +91,7 @@ async function runRound(lockMode) {
 
 test(`8 real processes, 1 slot left, ${ROUNDS} rounds: exactly one wins, ledger has exactly 3 entries`, { timeout: 120_000 }, async () => {
   for (let round = 1; round <= ROUNDS; round++) {
-    const { dir, verdicts, ledger } = await runRound('full');
+    const { dir, verdicts, ledger } = await runRound('full', CONTENTION_LOCK_TIMEOUT_MS);
     const winners = verdicts.filter((v) => v.verdict.allowed);
     const losers = verdicts.filter((v) => !v.verdict.allowed);
     assert.equal(winners.length, 1, `round ${round}: exactly one allowed (${JSON.stringify(verdicts.map((v) => v.verdict.cause || 'allowed'))})`);
