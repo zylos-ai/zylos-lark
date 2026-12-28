@@ -93,7 +93,7 @@ The component includes lark-cli with its capability modules. Use `lark-cli skill
 
 A fresh sandbox install skips lark-cli credential sync until the owner approves the App ID and Secret in `sandbox.env`. After approval, the service and lifecycle hooks can read the projected values. A later upgrade or a credential sync rerun in the sandbox can use them.
 
-Sandbox hooks configure lark-cli in the persistent sandbox HOME, where login state is retained across sandbox runs. The agent's host-side lark-cli needs its own configuration. [Credential migration follow-up](https://github.com/zylos-ai/zylos-feishu/issues/63)
+Sandbox hooks configure lark-cli in the persistent sandbox HOME, where login state is retained across sandbox runs. [Credential migration follow-up](https://github.com/zylos-ai/zylos-feishu/issues/63)
 
 **Identity (`--as bot` vs `--as user`)**:
 

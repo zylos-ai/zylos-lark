@@ -9,7 +9,7 @@
  * - Config schema migrations
  * - Data format updates
  * - lark-cli integration migration (idempotent; covers legacy installs
- *   that predate the lark-cli bundle — see docs/INTEGRATE-LARK-CLI.md §4.6.1)
+ *   that predate the lark-cli bundle)
  *
  * Note: Service restart is handled by Claude after this hook.
  */

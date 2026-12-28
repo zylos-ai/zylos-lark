@@ -23,6 +23,9 @@ const DEFAULT_LARK_LANG = 'zh';
 const LOG_PREFIX = '[zylos-lark]';
 
 export function readCoreVersion() {
+  // Core mounts the sandbox root at /zylos. A system zylos can still be on PATH.
+  if (process.env.ZYLOS_DIR === '/zylos') return undefined;
+
   try {
     return execSync('zylos --version', {
       encoding: 'utf8',

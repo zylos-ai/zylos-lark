@@ -10,12 +10,12 @@
  * - Create subdirectories (logs, media)
  * - Create default config.json
  * - Verify the component-owned lark-cli binary
+ * - Supply the global lark-cli on legacy Host Core when needed
  * - Sync App credentials from the Zylos .env into lark-cli's keychain
  * - Prompt for verification token (terminal mode only, webhook transport only;
  *   the default websocket transport does not use it)
  *
- * The two lark-cli steps are idempotent and abort the install on failure
- * (see docs/INTEGRATE-LARK-CLI.md §4.2, §4.4).
+ * The lark-cli steps are idempotent and abort the install on failure.
  */
 
 import fs from 'fs';
