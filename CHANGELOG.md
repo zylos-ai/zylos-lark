@@ -5,12 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.4.8] - 2026-12-26
+## [0.4.8] - 2026-12-28
 
 ### Fixed
 - Allow sandbox installs and upgrades by skipping lark-cli integration when
   the Core host gateway socket is present. Host hooks still run the integration.
 - Remove the lifecycle hook check that called `zylos --version`.
+
+### Known limitation
+- On instances installed on the host before the sandbox was enabled, a sandbox
+  upgrade removes the lark-cli sub-skill docs under `references/`; the lark-cli
+  binary and credentials stay. See #150 for a one-time host workaround. A lasting
+  fix is tracked in #140.
 
 ## [0.4.7] - 2026-12-24
 
