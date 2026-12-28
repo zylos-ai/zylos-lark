@@ -93,7 +93,7 @@ A fresh sandbox install skips lark-cli credential sync until the owner approves 
 
 Sandbox hooks configure lark-cli in the component's sandbox HOME. Login state survives between sandbox runs only if that HOME is persistent. [Credential migration follow-up](https://github.com/zylos-ai/zylos-feishu/issues/63)
 
-After switching between Host and Sandbox, the service fills in any missing lark-cli app configuration at startup. If lark-cli still reports that it is unconfigured, restart the service with `pm2 restart zylos-lark`. Sign in again in the new mode with `lark-cli auth login` if you need user access there.
+After switching between Host and Sandbox, the service adds this component's lark-cli app profile at startup if it is missing. If lark-cli still reports that it is unconfigured, restart the service with `pm2 restart zylos-lark`. Sign in again in the new mode with `lark-cli auth login` if you need user access there.
 
 **Identity (`--as bot` vs `--as user`)**:
 

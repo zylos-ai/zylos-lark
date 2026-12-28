@@ -119,19 +119,30 @@ linuxTest('an empty Lark configuration uses the existing sync', async t => {
   assert.equal(f.read().apps[0].appId, appId);
 });
 
-// Catch an overwrite of a mismatched or damaged existing app.
-linuxTest('a different app ID or missing keychain warns without rewriting', async t => {
+// An intact keychain for the requested app isolates the App ID check.
+linuxTest('a different app ID warns even when the requested app has a keychain', async t => {
+  const f = fixture(t);
+  f.seed([{ name: component, appId }]);
+  f.seedKeychain('different-app');
+  const previous = fs.readFileSync(f.configFile, 'utf8');
+  const result = await f.call({ id: 'different-app' });
+  assert.equal(result.result, 'warned');
+  assert.equal(result.calls, 0);
+  assert.match(result.stderr, /SKILL.md/);
+  assert.equal(fs.readFileSync(f.configFile, 'utf8'), previous);
+});
+
+// A matching App ID must not mask missing keychain files.
+linuxTest('missing keychain files warn without rewriting the matching profile', async t => {
   const f = fixture(t);
   f.seed([{ name: component, appId }]);
   const previous = fs.readFileSync(f.configFile, 'utf8');
-  for (const id of ['different-app', appId]) {
-    const result = await f.call({ id });
-    assert.equal(result.result, 'warned');
-    assert.equal(result.calls, 0);
-    assert.match(result.stderr, /missing keychain files/);
-    assert.match(result.stderr, /SKILL.md/);
-    assert.equal(fs.readFileSync(f.configFile, 'utf8'), previous);
-  }
+  const result = await f.call();
+  assert.equal(result.result, 'warned');
+  assert.equal(result.calls, 0);
+  assert.match(result.stderr, /missing keychain files/);
+  assert.match(result.stderr, /SKILL.md/);
+  assert.equal(fs.readFileSync(f.configFile, 'utf8'), previous);
 });
 
 // Catch a named init overwriting an app secret shared by another profile.
