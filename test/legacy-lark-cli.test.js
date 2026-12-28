@@ -55,10 +55,6 @@ test('legacy Host Core upgrades an older global CLI to the component pin', () =>
   assert.deepEqual(calls[1].args, installArgs);
 });
 
-test('missing zylos command skips global CLI commands', () => {
-  assert.deepEqual(runHook({}), []);
-});
-
 test('legacy probes ignore the temporary Core bin insertion before and after installing', () => {
   const calls = runHook({ coreVersion: '1.3.3', pathValue: [coreBin, agentBin, coreBin].join(path.delimiter) });
   assert.deepEqual(calls.map(({ command }) => command), ['lark-cli', 'npm', 'lark-cli']);

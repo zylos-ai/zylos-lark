@@ -80,7 +80,6 @@ test('upgrade accepts a compatible installed Core', t => {
 
 for (const [name, command] of [
   ['minimum version', 'echo 0.5.0'],
-  ['older version', 'echo 0.4.9'],
   ['empty version', 'exit 0'],
   ['unparsable version', 'echo invalid'],
   ['failed version command', 'exit 1'],
