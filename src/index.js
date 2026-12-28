@@ -5,6 +5,7 @@
  * Webhook server for receiving Lark messages and routing to Claude.
  */
 
+import { Worker } from 'node:worker_threads';
 import './lib/load-env.js';
 import express from 'express';
 import crypto from 'crypto';
@@ -1731,6 +1732,16 @@ async function shutdownForRestart({ reason } = {}) {
 
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+
+// Running the CLI and waiting for its filesystem lock must not delay transport startup.
+try {
+  const setup = new Worker(new URL('../hooks/ensure-lark-cli.js', import.meta.url));
+  setup.once('message', result => console.log(`[lark] lark-cli startup setup: ${result}`));
+  setup.once('error', () => console.warn('[lark] lark-cli startup setup: warned (worker failed)'));
+  setup.unref();
+} catch {
+  console.warn('[lark] lark-cli startup setup: warned (could not start worker)');
+}
 
 // Transport mode selection
 const transport = config.transport || 'websocket';

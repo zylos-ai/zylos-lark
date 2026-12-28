@@ -93,6 +93,8 @@ A fresh sandbox install skips lark-cli credential sync until the owner approves 
 
 Sandbox hooks configure lark-cli in the component's sandbox HOME. Login state survives between sandbox runs only if that HOME is persistent. [Credential migration follow-up](https://github.com/zylos-ai/zylos-feishu/issues/63)
 
+After switching between Host and Sandbox, the service fills in any missing lark-cli app configuration at startup. If lark-cli still reports that it is unconfigured, restart the service with `pm2 restart zylos-lark`. Sign in again in the new mode with `lark-cli auth login` if you need user access there.
+
 **Identity (`--as bot` vs `--as user`)**:
 
 > ⚠️ **Prefer user identity for content operations.** When querying or editing documents, wiki / knowledge bases, drive files, sheets, or Base via lark-cli, default to `--as user` (OAuth-authorized; 7-day rolling refresh token). The bot identity is not a member of any knowledge space and lacks drive scopes, so bot-identity content queries silently find nothing. Bot identity is appropriate for IM messaging operations.

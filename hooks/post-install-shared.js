@@ -314,6 +314,20 @@ function writeSyncState(stateFile, { appId, brand, appSecret }) {
   fs.chmodSync(stateFile, 0o600);
 }
 
+function readLarkCliCredentials({ appId, appSecret, lang, envFile = ENV_PATH } = {}) {
+  if (fs.existsSync(envFile)) {
+    const parsed = parseDotenv(fs.readFileSync(envFile));
+    appId = appId || parsed.LARK_APP_ID;
+    appSecret = appSecret || parsed.LARK_APP_SECRET;
+    lang = lang || parsed.LARK_LANG;
+  }
+  appId = appId || process.env.LARK_APP_ID;
+  appSecret = appSecret || process.env.LARK_APP_SECRET;
+  lang = lang || process.env.LARK_LANG || DEFAULT_LARK_LANG;
+
+  return { appId, appSecret, lang };
+}
+
 /**
  * Push LARK_APP_ID / LARK_APP_SECRET into lark-cli's keychain by delegating
  * to `lark-cli config init --app-secret-stdin`. The Go binary already
@@ -359,7 +373,6 @@ function writeSyncState(stateFile, { appId, brand, appSecret }) {
  * opts.stateFile, opts.keychainDir, opts.env.
  */
 export function syncCredentialsToLarkCli(opts = {}) {
-  let { appId, appSecret, lang, envFile = ENV_PATH } = opts;
   const {
     execFile = execFileSync,
     configPath = getLarkCliConfigPath(),
@@ -369,15 +382,7 @@ export function syncCredentialsToLarkCli(opts = {}) {
   } = opts;
   const forceInit = env[FORCE_INIT_ENV] === '1';
 
-  if (fs.existsSync(envFile)) {
-    const parsed = parseDotenv(fs.readFileSync(envFile));
-    appId = appId || parsed.LARK_APP_ID;
-    appSecret = appSecret || parsed.LARK_APP_SECRET;
-    lang = lang || parsed.LARK_LANG;
-  }
-  appId = appId || process.env.LARK_APP_ID;
-  appSecret = appSecret || process.env.LARK_APP_SECRET;
-  lang = lang || process.env.LARK_LANG || DEFAULT_LARK_LANG;
+  const { appId, appSecret, lang } = readLarkCliCredentials(opts);
 
   if (!appId || !appSecret) {
     console.warn(
@@ -479,4 +484,89 @@ export function syncCredentialsToLarkCli(opts = {}) {
   }
 
   return result;
+}
+
+const STARTUP_TIMEOUT_MS = 30_000;
+const STALE_LOCK_MS = 60_000;
+
+/** Only initialize a missing profile in the current CLI home. Run outside the service event loop. */
+export function ensureLarkCliConfigured({ execFile = execFileSync, timeoutMs = STARTUP_TIMEOUT_MS } = {}) {
+  const deadline = performance.now() + timeoutMs;
+  const remaining = () => Math.max(0, deadline - performance.now());
+  const warn = reason => {
+    console.warn(`${LOG_PREFIX} lark-cli startup setup: ${reason}`);
+    return 'warned';
+  };
+  const runCli = (file, args, options) => {
+    const budgetMs = remaining();
+    if (budgetMs <= 0) throw new Error('startup deadline reached');
+    // The npm CLI entry starts a subprocess. timeout bounds the entire command group.
+    return execFile('/usr/bin/timeout', ['--signal=KILL', `${budgetMs / 1000}s`, file, ...args], {
+      ...options, stdio: ['pipe', 'ignore', 'ignore'],
+    });
+  };
+
+  try {
+    const credentials = readLarkCliCredentials();
+    const { appId, appSecret, lang } = credentials;
+    if (!appId || !appSecret) {
+      console.warn(`${LOG_PREFIX} lark-cli startup setup skipped because app credentials are missing`);
+      return 'skipped';
+    }
+
+    const configPath = path.resolve(getLarkCliConfigPath());
+    const directory = path.dirname(configPath);
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const dirFd = fs.openSync(directory, 'r');
+    const lockPath = path.join(directory, '.zylos-lark-cli-startup.lock');
+    try {
+      // Keep the directory lock until the CLI exits. Serializes orphan takeover
+      // and config writes even when both components share the Host CLI home.
+      execFileSync('/usr/bin/flock', ['-x', '-w', String(remaining() / 1000), '3'], {
+        stdio: ['ignore', 'ignore', 'ignore', dirFd],
+      });
+      if (!remaining()) return warn('timed out waiting for the configuration lock');
+      const lock = fs.lstatSync(lockPath, { throwIfNoEntry: false });
+      if (lock) {
+        if (Date.now() - lock.mtimeMs <= STALE_LOCK_MS) return warn('a previous startup lock still exists');
+        fs.unlinkSync(lockPath);
+      }
+      const lockFd = fs.openSync(lockPath, 'wx', 0o600);
+      try {
+        fs.writeFileSync(lockFd, JSON.stringify({ pid: process.pid, time: Date.now() }) + '\n');
+        const config = readLarkCliConfig(configPath);
+        if (config.status === 'invalid') return warn('existing configuration is unreadable. See SKILL.md for recovery.');
+        const apps = config.data?.apps ?? [];
+        const app = apps.find(candidate => candidate && (!candidate.name || candidate.name === 'lark'));
+        if (app) {
+          if (app.appId === appId && larkCliSecretStorePresent(getLarkCliKeychainDir(), appId)) {
+            return 'present';
+          }
+          return warn('the existing profile has a different app ID or missing keychain files. See the lark-cli credentials section in SKILL.md to resync manually.');
+        }
+        // The CLI keychain stores app secrets by app ID across profiles.
+        if (apps.some(candidate => candidate?.appId === appId)) {
+          return warn('another profile already uses this app ID');
+        }
+        if (apps.length > 0) {
+          runCli(process.execPath, [
+            LARK_CLI_ENTRY, 'profile', 'add', '--name', 'lark',
+            '--app-id', appId, '--app-secret-stdin', '--brand', LARK_BRAND, '--lang', lang, '--use',
+          ], { input: appSecret + '\n' });
+        } else {
+          syncCredentialsToLarkCli({ ...credentials, execFile: runCli });
+        }
+        return 'filled';
+      } finally {
+        fs.closeSync(lockFd);
+        fs.unlinkSync(lockPath);
+      }
+    } finally {
+      fs.closeSync(dirFd);
+    }
+  } catch (error) {
+    // Child errors may include unsanitized CLI output.
+    const timedOut = !remaining() || error?.signal === 'SIGKILL' || error?.status === 137;
+    return warn(timedOut ? 'configuration timed out' : 'configuration could not be initialized');
+  }
 }
