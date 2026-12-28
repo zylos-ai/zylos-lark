@@ -16,32 +16,15 @@
 
 import fs from 'fs';
 import path from 'path';
-import { execSync } from 'child_process';
+import { ensureLegacyLarkCli } from './legacy-lark-cli.js';
 import { DATA_DIR } from '../src/lib/config.js';
 import {
   installLarkCliBinary,
+  readCoreVersion,
   syncCredentialsToLarkCli,
 } from './post-install-shared.js';
 
 const MIN_CORE_VERSION = '0.5.0';
-
-function readCoreVersion() {
-  try {
-    return execSync('zylos --version', {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
-  } catch (err) {
-    if (err.status === 127) {
-      try {
-        execSync('command -v zylos', { stdio: 'ignore' });
-      } catch (lookupError) {
-        if (lookupError.status === 127 || lookupError.status === 1) return undefined;
-      }
-    }
-    return null;
-  }
-}
 
 function semverGt(a, b) {
   const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -378,6 +361,7 @@ if (fs.existsSync(configPath)) {
 console.log('\nEnsuring lark-cli integration is in place...');
 try {
   installLarkCliBinary();
+  ensureLegacyLarkCli(coreVersion);
   syncCredentialsToLarkCli();
 } catch (err) {
   console.error('lark-cli integration migration failed:', err.message);

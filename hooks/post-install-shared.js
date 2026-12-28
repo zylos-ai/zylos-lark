@@ -9,7 +9,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { execFileSync } from 'child_process';
+import { execSync, execFileSync } from 'child_process';
 import { parse as parseDotenv } from 'dotenv';
 import { fileURLToPath } from 'url';
 import { DATA_DIR, ENV_PATH } from '../src/lib/config.js';
@@ -21,6 +21,24 @@ const LARK_CLI_ENTRY = path.resolve(__dirname, '..', 'node_modules/@larksuite/cl
 const LARK_BRAND = 'lark';
 const DEFAULT_LARK_LANG = 'zh';
 const LOG_PREFIX = '[zylos-lark]';
+
+export function readCoreVersion() {
+  try {
+    return execSync('zylos --version', {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch (err) {
+    if (err.status === 127) {
+      try {
+        execSync('command -v zylos', { stdio: 'ignore' });
+      } catch (lookupError) {
+        if (lookupError.status === 127 || lookupError.status === 1) return undefined;
+      }
+    }
+    return null;
+  }
+}
 
 /** Verify that the dependency installed with this component can run. */
 export function installLarkCliBinary(execFile = execFileSync) {

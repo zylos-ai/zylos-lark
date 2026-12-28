@@ -9,6 +9,9 @@ description: >-
   calendar, tasks, mail, drive, wiki, OKR, approval, attendance, video meetings,
   minutes, Miaoda/Spark apps, OpenAPI.
 type: communication
+engines: {
+  # zylos: ">=X.Y.Z"  # Set the verified Core minimum before release.
+}
 
 c4:
   delivery: stdin
@@ -86,8 +89,6 @@ Depends on: comm-bridge (C4 message routing).
 
 The component includes lark-cli with its capability modules. Use `lark-cli skills list` to discover modules and `lark-cli skills read <module>` to read their instructions before invoking commands.
 
-- Host mode: run `lark-cli ...` directly.
-- Sandbox mode: run `zylos component exec lark -- lark-cli ...`, including the skills commands. Place files to upload in `~/zylos/workspace/share/lark/` and pass relative filenames. Download files to the same shared directory using relative output filenames.
 - Install and upgrade hooks verify the component-owned CLI. On the host, they sync App credentials from `ZYLOS_DIR/.env` (default `~/zylos/.env`) into the lark-cli keychain.
 
 A fresh sandbox install skips lark-cli credential sync until the owner approves the App ID and Secret in `sandbox.env`. After approval, the service and lifecycle hooks can read the projected values. A later upgrade or a credential sync rerun in the sandbox can use them.
@@ -99,7 +100,13 @@ Sandbox hooks configure lark-cli in the persistent sandbox HOME, where login sta
 > ⚠️ **Prefer user identity for content operations.** When querying or editing documents, wiki / knowledge bases, drive files, sheets, or Base via lark-cli, default to `--as user` (OAuth-authorized; 7-day rolling refresh token). The bot identity is not a member of any knowledge space and lacks drive scopes, so bot-identity content queries silently find nothing. Bot identity is appropriate for IM messaging operations.
 
 - `--as bot` works out of the box for app/tenant-level operations (IM messaging, contacts, events). No extra login needed.
-- `--as user` is the default for content operations (docs, wiki, drive, sheets, Base — see note above) and is required for surfaces tied to a real user's data (calendar, mail-write, tasks, attendance, OKR, minutes, VC-agent). In Host mode, the user runs `lark-cli auth login --domain <name>` once. In Sandbox mode, run `zylos component exec lark -- lark-cli auth login --no-wait --json`, send the login link to the user, and run the login command again after authorization. On auth failure lark-cli exits with a `<domain>_user_login_required` error envelope; the agent should detect this and notify the owner of the login command.
+- `--as user` is the default for content operations (docs, wiki, drive, sheets, Base — see note above) and is required for surfaces tied to a real user's data (calendar, mail-write, tasks, attendance, OKR, minutes, VC-agent). If lark-cli reports `<domain>_user_login_required`, start device authorization.
+
+**Device authorization**
+
+1. Run `lark-cli auth login --domain <name> --no-wait --json` to authorize a domain. For specific missing permissions, use `lark-cli auth login --scope "<scope1> <scope2>" --no-wait --json`.
+2. Generate a QR code with `lark-cli auth qrcode "<verification_url>" --output <qr.png>`. Send the authorization URL and QR code to the user.
+3. After the user confirms authorization, run `lark-cli auth login --device-code <device_code>` using the code returned in step 1.
 
 ### Module Index
 
@@ -166,7 +173,7 @@ Before running `lark-cli <module> <subcmd>`:
 
 1. Run `lark-cli skills list` and `lark-cli skills read <module>` to confirm exact subcommands, flags, and required vs. optional args.
 2. If the module instructions reference additional documents under `references/`, read each relevant document with `lark-cli skills read <module> references/<file>`.
-3. Run the command. In Sandbox mode, prefix every CLI invocation above with `zylos component exec lark --`.
+3. Run the command with `lark-cli <module> <subcmd> ...`.
 
 Skipping step 1 risks calling wrong subcommand names or missing required flags — `lark-cli` is feature-rich and each module covers dozens of subcommands.
 

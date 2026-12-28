@@ -21,9 +21,11 @@
 import fs from 'fs';
 import path from 'path';
 import readline from 'readline';
+import { ensureLegacyLarkCli } from './legacy-lark-cli.js';
 import { DATA_DIR, ZYLOS_DIR } from '../src/lib/config.js';
 import {
   installLarkCliBinary,
+  readCoreVersion,
   syncCredentialsToLarkCli,
 } from './post-install-shared.js';
 
@@ -71,7 +73,9 @@ if (!fs.existsSync(configPath)) {
 
 // 3. Ensure lark-cli binary is installed
 console.log('\nEnsuring lark-cli binary is installed...');
+const coreVersion = readCoreVersion();
 installLarkCliBinary();
+ensureLegacyLarkCli(coreVersion);
 
 // 4. Sync App ID / Secret from the Zylos .env into lark-cli's keychain via
 //    `lark-cli config init` (skipped when unchanged; users logged in via
