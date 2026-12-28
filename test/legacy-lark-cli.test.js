@@ -39,6 +39,16 @@ test('Host Core at the released threshold skips the global CLI', () => {
   assert.deepEqual(runHook({ coreVersion: minimum }), []);
 });
 
+test('Host Core above the released threshold skips the global CLI', () => {
+  assert.deepEqual(runHook({ coreVersion: '1.5.0' }), []);
+});
+
+test('a prerelease at the threshold installs the pinned global CLI', () => {
+  const calls = runHook({ coreVersion: '1.4.0-rc.1' });
+  assert.deepEqual(calls.map(({ command }) => command), ['lark-cli', 'npm', 'lark-cli']);
+  assert.deepEqual(calls[1].args, installArgs);
+});
+
 test('legacy Host Core upgrades an older global CLI to the component pin', () => {
   const calls = runHook({ coreVersion: '1.3.3', installedCli: '1.0.80' });
   assert.deepEqual(calls.map(({ command }) => command), ['lark-cli', 'npm', 'lark-cli']);
