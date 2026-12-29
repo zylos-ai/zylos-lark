@@ -86,7 +86,7 @@ Depends on: comm-bridge (C4 message routing).
 
 ## Running lark-cli
 
-- If `zylos component --help` lists `exec`, use `zylos component exec lark -- lark-cli …` in both Host and Sandbox mode. For each example below, prepend `zylos component exec lark --` and keep the original arguments.
+- If `zylos component --help` lists `exec`, use `zylos component exec lark -- lark-cli …` in both Host and Sandbox mode. For each `lark-cli` example below, prepend `zylos component exec lark --` and keep the original arguments.
 - On older Core without `component exec` (Host only), run `lark-cli …` directly.
 
 Use the same rule for command examples returned by `skills list` and `skills read`.
