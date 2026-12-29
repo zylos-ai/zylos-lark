@@ -1,6 +1,6 @@
 ---
 name: lark
-version: 0.4.7
+version: 0.4.8
 description: >-
   Lark (international) channel; for Feishu (飞书, China) use the feishu
   component. Use to reply to or send messages and media to Lark users or groups,
@@ -52,6 +52,7 @@ bin:
   lark-cli: node_modules/@larksuite/cli/scripts/run.js
 
 sandbox:
+  persistent_home: true  # lark-cli keeps its user login in HOME
   env:
     - LARK_APP_ID
     - LARK_APP_SECRET

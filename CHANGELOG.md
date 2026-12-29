@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.8] - 2026-12-29
+
+### Added
+- Lark can run in a Core 1.4 component sandbox. User logins in lark-cli
+  persist across sandbox restarts.
+
+### Changed
+- lark-cli now installs with the component.
+- If `zylos component --help` lists `exec`, run
+  `zylos component exec lark -- lark-cli …` in Host and
+  Sandbox mode. On older Core in Host mode, keep using
+  `lark-cli …` directly.
+- When sending or downloading files through `component exec`, use
+  `~/zylos/workspace/share/lark/`. Put files to send there, use
+  relative paths in lark-cli, and find downloads there.
+
+### Upgrade notes
+- Sandbox mode requires Core 1.4.0 or later. If you run this component in a
+  sandbox on an older Core, upgrade Core first. Host mode is unaffected by
+  this version requirement.
+- If both Lark and Feishu are installed, upgrade both components together.
+
 ## [0.4.7] - 2026-12-24
 
 ### Fixed
