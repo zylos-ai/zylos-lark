@@ -59,17 +59,10 @@ export function installLarkCliBinary(execFile = execFileSync) {
 // ---------------------------------------------------------------------------
 // lark-cli config.json preservation
 //
-// `lark-cli config init` (non-profile mode) rewrites config.json from scratch
-// as a single app with `users: []` (lark-cli v1.0.81 cmd/config/init.go
-// saveInitConfig → saveAsOnlyApp). The encrypted user tokens for the same
-// appId survive, only the config entries pointing at them are lost. To keep
-// `lark-cli auth login` identities across install/upgrade we:
-//   1. skip `config init` entirely when nothing changed (see canSkipConfigInit)
-//      and lark-cli's local encrypted store still holds the app secret;
-//      ZYLOS_LARK_FORCE_CLI_INIT=1 (or deleting the sync state file) forces it
-//   2. otherwise snapshot the same-appId user state before init and restore
-//      it afterwards (never across a different appId)
-//   3. warn when a user identity present before the sync is missing after it
+// Unnamed config init replaces the whole config and removes credentials
+// for other App IDs (lark-cli v1.0.81, cleanupOldConfig and saveAsOnlyApp).
+// Use it only for single-app setup. In a shared config, update or add the
+// Lark profile without touching the other profiles.
 // ---------------------------------------------------------------------------
 
 const SYNC_STATE_VERSION = 1;
@@ -197,10 +190,22 @@ function findCurrentApp(config) {
   return apps[0] || null;
 }
 
-function listUsers(config) {
+function classifyLarkProfiles(apps, appId) {
+  let named;
+  let unnamed;
+  let hasOtherApps = false;
+  for (const app of apps) {
+    if (!app) continue;
+    if (app.name === LARK_BRAND) named ??= app;
+    else if (!app.name && app.appId === appId) unnamed ??= app;
+    else hasOtherApps = true;
+  }
+  return { profile: named ?? unnamed, hasOtherApps };
+}
+
+function listUsers(apps) {
   const out = [];
-  if (!config) return out;
-  for (const app of config.apps) {
+  for (const app of apps) {
     if (!app || !Array.isArray(app.users)) continue;
     for (const u of app.users) {
       if (u && u.userOpenId) out.push({ appId: app.appId, userOpenId: u.userOpenId, userName: u.userName || '' });
@@ -221,8 +226,8 @@ function secretMatchesState(state, secret) {
 }
 
 /**
- * Decide whether `lark-cli config init` can be skipped: lark-cli's current
- * app already has the same appId / brand / lang, its secret points at the
+ * Decide whether `lark-cli config init` can be skipped: the selected
+ * Lark app already has the same appId / brand / lang, its secret points at the
  * keychain entry for that appId, the .env secret matches the one we
  * last pushed (compared via a salted HMAC kept in our own state file —
  * lark-cli offers no offline command that resolves the stored secret, and
@@ -231,9 +236,7 @@ function secretMatchesState(state, secret) {
  * hand via `lark-cli config init` for the same appId is NOT detected; use
  * ZYLOS_LARK_FORCE_CLI_INIT=1 for that.
  */
-function canSkipConfigInit({ config, state, appId, appSecret, brand, lang, keychainDir }) {
-  if (!config) return false;
-  const app = findCurrentApp(config);
+function canSkipConfigInit({ app, state, appId, appSecret, brand, lang, keychainDir }) {
   if (!app || app.appId !== appId || app.brand !== brand) return false;
   const wantLang = normalizeLarkLang(lang);
   if (!wantLang || app.lang !== wantLang) return false;
@@ -252,9 +255,8 @@ function canSkipConfigInit({ config, state, appId, appSecret, brand, lang, keych
  * Capture state that `config init` drops but that belongs to the same app:
  * users, per-app defaultAs / strictMode, and workspace-level policies.
  */
-function snapshotPreservedState(config, appId) {
+function snapshotPreservedState(config, app) {
   if (!config) return null;
-  const app = config.apps.find((a) => a && a.appId === appId) || null;
   return {
     users: app && Array.isArray(app.users) ? app.users.filter((u) => u && u.userOpenId) : [],
     appFields: app
@@ -271,14 +273,14 @@ function snapshotPreservedState(config, appId) {
  * only restored into the entry with the same appId. Returns the number of
  * restored users (0 when nothing needed to be restored).
  */
-function restorePreservedState(configPath, snapshot, appId) {
+function restorePreservedState(configPath, snapshot, appId, profileName) {
   const res = readLarkCliConfig(configPath);
   if (res.status !== 'ok') {
     console.warn(`${LOG_PREFIX} lark-cli config.json unreadable after config init; cannot restore user list`);
     return 0;
   }
   const config = res.data;
-  const app = config.apps.find((a) => a && a.appId === appId);
+  const app = config.apps.find(a => a?.appId === appId && (!profileName || a.name === profileName));
   if (!app) {
     console.warn(`${LOG_PREFIX} app ${appId} missing from lark-cli config.json after config init; cannot restore user list`);
     return 0;
@@ -328,9 +330,28 @@ function readLarkCliCredentials({ appId, appSecret, lang, envFile = ENV_PATH } =
   return { appId, appSecret, lang };
 }
 
+function withLarkCliConfigLock(configPath, callback, waitSeconds) {
+  // Startup setup only runs on Linux. Other platforms still use named CLI writes.
+  if (process.platform !== 'linux') return callback();
+
+  const directory = path.dirname(path.resolve(configPath));
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const dirFd = fs.openSync(directory, 'r');
+  try {
+    const waitArgs = waitSeconds ? ['-w', String(waitSeconds())] : [];
+    execFileSync('/usr/bin/flock', ['-x', ...waitArgs, '3'], {
+      stdio: ['ignore', 'ignore', 'ignore', dirFd],
+    });
+    return callback(dirFd);
+  } finally {
+    fs.closeSync(dirFd);
+  }
+}
+
 /**
  * Push LARK_APP_ID / LARK_APP_SECRET into lark-cli's keychain by delegating
- * to `lark-cli config init --app-secret-stdin`. The Go binary already
+ * to the CLI's `config init` or `profile add` with `--app-secret-stdin`.
+ * The Go binary already
  * implements all the AES-256-GCM keychain writing logic; calling it
  * removes ~1000 lines of duplicate code and eliminates the risk of
  * schema drift between our copy and lark-cli's source of truth.
@@ -365,8 +386,8 @@ function readLarkCliCredentials({ appId, appSecret, lang, envFile = ENV_PATH } =
  * ZYLOS_LARK_FORCE_CLI_INIT=1 or by deleting the sync state file
  * (~/zylos/components/lark/lark-cli-sync.json). Users are still preserved.
  *
- * Throws only if `lark-cli config init` itself fails (non-zero exit).
- * Failures while preserving users or writing the sync state only warn.
+ * Lock acquisition and CLI failures propagate to the caller. Failures while
+ * preserving users or writing the sync state only warn.
  *
  * Secret is piped via stdin so it never appears in the process listing,
  * and it is never logged. Test seams: opts.execFile, opts.configPath,
@@ -376,13 +397,9 @@ export function syncCredentialsToLarkCli(opts = {}) {
   const {
     execFile = execFileSync,
     configPath = getLarkCliConfigPath(),
-    stateFile = DEFAULT_SYNC_STATE_FILE,
-    keychainDir = getLarkCliKeychainDir(),
-    env = process.env,
   } = opts;
-  const forceInit = env[FORCE_INIT_ENV] === '1';
-
-  const { appId, appSecret, lang } = readLarkCliCredentials(opts);
+  const credentials = readLarkCliCredentials(opts);
+  const { appId, appSecret } = credentials;
 
   if (!appId || !appSecret) {
     console.warn(
@@ -394,6 +411,21 @@ export function syncCredentialsToLarkCli(opts = {}) {
     return { skipped: true, reason: 'credentials_missing' };
   }
 
+  return withLarkCliConfigLock(configPath, dirFd => syncLarkCliUnderLock(credentials, {
+    ...opts,
+    configPath,
+    execFile: (file, args, options) => execFile(file, args, {
+      ...options,
+      stdio: dirFd === undefined ? options.stdio : [...options.stdio, dirFd],
+    }),
+  }));
+}
+
+function syncLarkCliUnderLock({ appId, appSecret, lang }, {
+  execFile, configPath, stateFile = DEFAULT_SYNC_STATE_FILE,
+  keychainDir = getLarkCliKeychainDir(), env = process.env,
+}) {
+  const forceInit = env[FORCE_INIT_ENV] === '1';
   const result = {
     appId,
     brand: LARK_BRAND,
@@ -407,13 +439,18 @@ export function syncCredentialsToLarkCli(opts = {}) {
 
   const before = readLarkCliConfig(configPath);
   const beforeConfig = before.status === 'ok' ? before.data : null;
+  const apps = beforeConfig?.apps ?? [];
+  const { profile, hasOtherApps } = classifyLarkProfiles(apps, appId);
+  const currentApp = beforeConfig && findCurrentApp(beforeConfig);
+  const namedProfileReady = profile?.name === LARK_BRAND && Boolean(beforeConfig.currentApp && currentApp);
   const stateRes = readJsonFile(stateFile);
   const state = stateRes.status === 'ok' ? stateRes.data : null;
 
   if (forceInit) {
     console.log(`${LOG_PREFIX} ${FORCE_INIT_ENV}=1 set; forcing lark-cli config init`);
   } else if (canSkipConfigInit({
-    config: beforeConfig, state, appId, appSecret, brand: LARK_BRAND, lang, keychainDir,
+    app: hasOtherApps ? (namedProfileReady ? profile : null) : currentApp,
+    state, appId, appSecret, brand: LARK_BRAND, lang, keychainDir,
   })) {
     console.log(
       `${LOG_PREFIX} lark-cli already configured for this app (brand=${LARK_BRAND}, lang=${lang}); ` +
@@ -424,8 +461,23 @@ export function syncCredentialsToLarkCli(opts = {}) {
     return result;
   }
 
-  const snapshot = snapshotPreservedState(beforeConfig, appId);
+  const addProfile = hasOtherApps && !profile;
+  const profileName = hasOtherApps ? LARK_BRAND : undefined;
+  const snapshotApp = hasOtherApps
+    ? (profile?.appId === appId ? profile : null)
+    : apps.find(app => app?.appId === appId);
+  const snapshot = addProfile ? null : snapshotPreservedState(beforeConfig, snapshotApp);
 
+  if (profileName && profile && !profile.name) {
+    // Named init looks up the profile by name. Rename the existing entry
+    // first so the CLI updates it in place and retains its users.
+    profile.name = profileName;
+    atomicWriteJson(configPath, beforeConfig);
+  }
+
+  const command = addProfile
+    ? ['profile', 'add', '--name', profileName]
+    : ['config', 'init', ...(profileName ? ['--name', profileName] : [])];
   // lark-cli saves config.json *before* probing the app against the server
   // (cmd/config/init.go runProbe), so a non-zero exit can still have wiped
   // the user list: restore in both cases, then rethrow.
@@ -433,11 +485,12 @@ export function syncCredentialsToLarkCli(opts = {}) {
   try {
     execFile(process.execPath, [
       LARK_CLI_ENTRY,
-      'config', 'init',
+      ...command,
       '--app-id', appId,
       '--app-secret-stdin',
       '--brand', LARK_BRAND,
       '--lang', lang,
+      ...(addProfile ? ['--use'] : []),
     ], {
       input: appSecret + '\n',
       stdio: ['pipe', 'inherit', 'inherit'],
@@ -448,7 +501,7 @@ export function syncCredentialsToLarkCli(opts = {}) {
 
   if (snapshot) {
     try {
-      result.restoredUsers = restorePreservedState(configPath, snapshot, appId);
+      result.restoredUsers = restorePreservedState(configPath, snapshot, appId, profileName);
       if (result.restoredUsers > 0) {
         console.log(`${LOG_PREFIX} restored ${result.restoredUsers} lark-cli logged-in user(s) after config init`);
       }
@@ -459,6 +512,13 @@ export function syncCredentialsToLarkCli(opts = {}) {
 
   if (initError) throw initError;
 
+  const after = readLarkCliConfig(configPath);
+  const afterConfig = after.status === 'ok' ? after.data : null;
+  if (hasOtherApps && afterConfig && (!afterConfig.currentApp || !findCurrentApp(afterConfig))) {
+    afterConfig.currentApp = LARK_BRAND;
+    atomicWriteJson(configPath, afterConfig);
+  }
+
   console.log(`${LOG_PREFIX} synced App credentials to lark-cli (brand=${LARK_BRAND}, lang=${lang})`);
 
   try {
@@ -467,15 +527,15 @@ export function syncCredentialsToLarkCli(opts = {}) {
     console.warn(`${LOG_PREFIX} failed to record lark-cli sync state (next run will re-init): ${err.message}`);
   }
 
-  const after = readLarkCliConfig(configPath);
-  const afterKeys = new Set(
-    listUsers(after.status === 'ok' ? after.data : null).map((u) => `${u.appId}\u0000${u.userOpenId}`)
-  );
-  result.lostUsers = listUsers(beforeConfig).filter((u) => !afterKeys.has(`${u.appId}\u0000${u.userOpenId}`));
+  const afterApps = afterConfig?.apps ?? [];
+  const beforeLarkApps = hasOtherApps ? (profile ? [profile] : []) : apps;
+  const afterLarkApps = hasOtherApps ? afterApps.filter(app => app?.name === LARK_BRAND) : afterApps;
+  const afterKeys = new Set(listUsers(afterLarkApps).map(u => `${u.appId}\u0000${u.userOpenId}`));
+  result.lostUsers = listUsers(beforeLarkApps).filter(u => !afterKeys.has(`${u.appId}\u0000${u.userOpenId}`));
   for (const u of result.lostUsers) {
     const why = u.appId === appId
       ? 'could not be restored'
-      : `belonged to a different app (${u.appId}) than LARK_APP_ID and cannot be carried over`;
+      : `belonged to a different app ID (${u.appId}) than the current LARK_APP_ID and cannot be carried over`;
     console.warn(
       `${LOG_PREFIX} WARNING: lark-cli user identity ${u.userName || '(unnamed)'} (${u.userOpenId}) ` +
       `is no longer configured after credential sync: it ${why}. ` +
@@ -501,21 +561,14 @@ export function ensureLarkCliConfigured({ platform = process.platform, execFile 
 
   try {
     const credentials = readLarkCliCredentials();
-    const { appId, appSecret, lang } = credentials;
+    const { appId, appSecret } = credentials;
     if (!appId || !appSecret) {
       console.warn(`${LOG_PREFIX} lark-cli startup setup skipped because app credentials are missing`);
       return 'skipped';
     }
 
     const configPath = path.resolve(getLarkCliConfigPath());
-    const directory = path.dirname(configPath);
-    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const dirFd = fs.openSync(directory, 'r');
-    try {
-      // Both components may share this directory. Keep the lock through the write.
-      execFileSync('/usr/bin/flock', ['-x', '-w', String(remaining() / 1000), '3'], {
-        stdio: ['ignore', 'ignore', 'ignore', dirFd],
-      });
+    return withLarkCliConfigLock(configPath, dirFd => {
       if (!remaining()) return warn('timed out waiting for the configuration lock');
       const runCli = (file, args, options) => {
         const budgetMs = remaining();
@@ -529,7 +582,7 @@ export function ensureLarkCliConfigured({ platform = process.platform, execFile 
       const config = readLarkCliConfig(configPath);
       if (config.status === 'invalid') return warn('existing configuration is unreadable. See SKILL.md for recovery.');
       const apps = config.data?.apps ?? [];
-      const app = apps.find(candidate => candidate && (!candidate.name || candidate.name === 'lark'));
+      const { profile: app } = classifyLarkProfiles(apps, appId);
       if (app) {
         if (app.appId === appId && larkCliSecretStorePresent(getLarkCliKeychainDir(), appId)) {
           return 'present';
@@ -540,18 +593,9 @@ export function ensureLarkCliConfigured({ platform = process.platform, execFile 
       if (apps.some(candidate => candidate?.appId === appId)) {
         return warn('another profile already uses this app ID');
       }
-      if (apps.length > 0) {
-        runCli(process.execPath, [
-          LARK_CLI_ENTRY, 'profile', 'add', '--name', 'lark',
-          '--app-id', appId, '--app-secret-stdin', '--brand', LARK_BRAND, '--lang', lang, '--use',
-        ], { input: appSecret + '\n' });
-      } else {
-        syncCredentialsToLarkCli({ ...credentials, execFile: runCli });
-      }
+      syncLarkCliUnderLock(credentials, { configPath, execFile: runCli });
       return 'filled';
-    } finally {
-      fs.closeSync(dirFd);
-    }
+    }, () => remaining() / 1000);
   } catch (error) {
     // Child errors may include unsanitized CLI output.
     const timedOut = !remaining() || error?.signal === 'SIGKILL' || error?.status === 137;

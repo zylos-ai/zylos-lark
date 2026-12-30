@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
 
@@ -32,11 +33,12 @@ function fixture(t) {
     fs.writeFileSync(path.join(keychainDir, 'master.key'), Buffer.alloc(32));
     fs.writeFileSync(path.join(keychainDir, `appsecret_${id}.enc`), Buffer.alloc(28));
   };
+  const releaseFile = path.join(root, 'release-startup');
   const code = (options = {}) => `
     import assert from 'node:assert/strict';
     import fs from 'node:fs';
     import { execFileSync } from 'node:child_process';
-    import { ensureLarkCliConfigured } from ${JSON.stringify(shared)};
+    import { ensureLarkCliConfigured, syncCredentialsToLarkCli } from ${JSON.stringify(shared)};
     const appId = process.env.EXPECT_ID;
     const brand = process.env.EXPECT_BRAND;
     const options = ${JSON.stringify(options)};
@@ -46,6 +48,14 @@ function fixture(t) {
       assert.equal(command, '/usr/bin/timeout');
       assert.equal(flags.input, 'fixture-secret\\n');
       assert.equal(args.includes('fixture-secret'), false);
+      if (options.waitForRelease) {
+        console.log('STARTUP LOCKED');
+        const deadline = Date.now() + 4000;
+        while (!fs.existsSync(${JSON.stringify(releaseFile)})) {
+          assert.ok(Date.now() < deadline, 'test must release startup');
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+        }
+      }
       if (options.delay) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, options.delay);
       if (options.failure) throw new Error('untrusted child output');
       if (options.timeoutMs) return execFileSync(command, [...args.slice(0, 2), '/bin/sleep', '5'], flags);
@@ -55,14 +65,24 @@ function fixture(t) {
       const name = args.includes('--name') ? args[args.indexOf('--name') + 1] : undefined;
       const commandArgs = args.slice(4, 6);
       if (commandArgs[0] === 'config' && name === undefined) config.apps = [];
-      config.apps.push({ name, appId, brand });
+      const index = name ? config.apps.findIndex(app => app.name === name) : -1;
+      const app = { name, appId, brand };
+      if (index < 0) config.apps.push(app);
+      else config.apps[index] = { ...config.apps[index], ...app };
       if (args.includes('--use')) config.currentApp = name;
       fs.writeFileSync(file, JSON.stringify(config));
       fs.writeFileSync(process.env.KEYCHAIN_DIR + '/master.key', Buffer.alloc(32));
       fs.writeFileSync(process.env.KEYCHAIN_DIR + '/appsecret_' + appId + '.enc', Buffer.alloc(28));
       process.stdout.write('COMMAND ' + JSON.stringify(args.slice(4)) + '\\n');
     }
-    console.log('RESULT ' + ensureLarkCliConfigured({ execFile: runCli, timeoutMs: options.timeoutMs, platform: options.platform }));
+    if (options.hook) {
+      console.log('HOOK READY');
+      syncCredentialsToLarkCli({ execFile: (file, args, flags) => {
+        runCli('/usr/bin/timeout', ['--signal=KILL', '5s', file, ...args], flags);
+      } });
+    } else {
+      console.log('RESULT ' + ensureLarkCliConfigured({ execFile: runCli, timeoutMs: options.timeoutMs, platform: options.platform }));
+    }
     console.log('CALLS ' + calls);
   `;
   const call = async ({ id = appId, brand = component, credentials = true, ...options } = {}) => {
@@ -77,7 +97,15 @@ function fixture(t) {
     const readLine = label => stdout.split('\n').find(line => line.startsWith(label))?.slice(label.length);
     return { result: readLine('RESULT '), calls: Number(readLine('CALLS ')), args: JSON.parse(readLine('COMMAND ') ?? 'null'), stderr };
   };
-  return { call, configDir, configFile, read, seed, seedKeychain };
+  const start = options => spawn(process.execPath, ['--input-type=module', '-e', code(options)], {
+    env: {
+      ...env, EXPECT_ID: appId, EXPECT_BRAND: component, KEYCHAIN_DIR: keychainDir,
+      LARK_APP_ID: appId, LARK_APP_SECRET: 'fixture-secret',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const release = () => fs.writeFileSync(releaseFile, '');
+  return { call, start, release, configDir, configFile, read, seed, seedKeychain };
 }
 
 // Protect the configured app and its user sessions even without a sync marker.
@@ -178,6 +206,49 @@ linuxTest('concurrent startup helpers recheck the shared configuration under the
   assert.deepEqual(results.map(result => result.calls).sort(), [0, 1]);
   assert.deepEqual(f.read().apps[0], other);
   assert.equal(f.read().apps.length, 2);
+});
+
+linuxTest('startup fills Lark alongside an unrelated unnamed profile', async t => {
+  const f = fixture(t);
+  const unnamed = { appId: 'fixture-unrelated' };
+  f.seed([unnamed, other]);
+  const result = await f.call();
+  assert.equal(result.result, 'filled');
+  assert.deepEqual(result.args.slice(0, 4), ['profile', 'add', '--name', 'lark']);
+  assert.deepEqual(f.read().apps.slice(0, 2), [unnamed, other]);
+  assert.equal(f.read().currentApp, 'lark');
+});
+
+linuxTest('S-g: hook waits for startup and rechecks the configuration after acquiring the lock', async t => {
+  const f = fixture(t);
+  f.seed([other]);
+  function start(options) {
+    const child = f.start(options);
+    t.after(() => child.kill());
+    const result = { output: '', errors: '', closed: once(child, 'close') };
+    child.stdout.on('data', chunk => { result.output += chunk; });
+    child.stderr.on('data', chunk => { result.errors += chunk; });
+    result.ready = once(child.stdout, 'data', { signal: AbortSignal.timeout(3000) });
+    return result;
+  }
+
+  const startup = start({ waitForRelease: true });
+  assert.match((await startup.ready)[0].toString(), /STARTUP LOCKED/);
+  const hook = start({ hook: true });
+  try {
+    assert.match((await hook.ready)[0].toString(), /HOOK READY/);
+    await delay(150);
+    assert.deepEqual(f.read().apps, [other]);
+    assert.doesNotMatch(hook.output, /COMMAND /);
+  } finally {
+    f.release();
+  }
+
+  assert.deepEqual(await startup.closed, [0, null], startup.errors);
+  assert.match(startup.output, /RESULT filled/);
+  assert.deepEqual(await hook.closed, [0, null], hook.errors);
+  assert.match(hook.output, /COMMAND \["config","init","--name","lark",/);
+  assert.deepEqual(f.read().apps, [other, { name: 'lark', appId, brand: component, users: [] }]);
 });
 
 // Catch use of Linux tools or keychain warnings on an unsupported platform.
