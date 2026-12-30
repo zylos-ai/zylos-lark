@@ -21,6 +21,7 @@ const LARK_CLI_ENTRY = path.resolve(__dirname, '..', 'node_modules/@larksuite/cl
 const LARK_BRAND = 'lark';
 const DEFAULT_LARK_LANG = 'zh';
 const LOG_PREFIX = '[zylos-lark]';
+const APP_ID_IN_USE_WARNING = 'Another profile already uses this app ID. See the lark-cli credentials section in SKILL.md for manual setup.';
 
 export function readCoreVersion() {
   // Core mounts the sandbox root at /zylos. A system zylos can still be on PATH.
@@ -194,13 +195,18 @@ function classifyLarkProfiles(apps, appId) {
   let named;
   let unnamed;
   let hasOtherApps = false;
+  let otherProfileUsesAppId = false;
   for (const app of apps) {
     if (!app) continue;
     if (app.name === LARK_BRAND) named ??= app;
     else if (!app.name && app.appId === appId) unnamed ??= app;
-    else hasOtherApps = true;
+    else {
+      hasOtherApps = true;
+      if (app.appId === appId) otherProfileUsesAppId = true;
+    }
   }
-  return { profile: named ?? unnamed, hasOtherApps };
+  const profile = named ?? unnamed;
+  return { profile, hasOtherApps, appIdInUse: !profile && otherProfileUsesAppId };
 }
 
 function listUsers(apps) {
@@ -440,7 +446,11 @@ function syncLarkCliUnderLock({ appId, appSecret, lang }, {
   const before = readLarkCliConfig(configPath);
   const beforeConfig = before.status === 'ok' ? before.data : null;
   const apps = beforeConfig?.apps ?? [];
-  const { profile, hasOtherApps } = classifyLarkProfiles(apps, appId);
+  const { profile, hasOtherApps, appIdInUse } = classifyLarkProfiles(apps, appId);
+  if (appIdInUse) {
+    console.warn(`${LOG_PREFIX} lark-cli credential sync skipped. ${APP_ID_IN_USE_WARNING}`);
+    return { skipped: true, reason: 'app_id_in_use' };
+  }
   const currentApp = beforeConfig && findCurrentApp(beforeConfig);
   const namedProfileReady = profile?.name === LARK_BRAND && Boolean(beforeConfig.currentApp && currentApp);
   const stateRes = readJsonFile(stateFile);
@@ -582,7 +592,7 @@ export function ensureLarkCliConfigured({ platform = process.platform, execFile 
       const config = readLarkCliConfig(configPath);
       if (config.status === 'invalid') return warn('existing configuration is unreadable. See SKILL.md for recovery.');
       const apps = config.data?.apps ?? [];
-      const { profile: app } = classifyLarkProfiles(apps, appId);
+      const { profile: app, appIdInUse } = classifyLarkProfiles(apps, appId);
       if (app) {
         if (app.appId === appId && larkCliSecretStorePresent(getLarkCliKeychainDir(), appId)) {
           return 'present';
@@ -590,9 +600,7 @@ export function ensureLarkCliConfigured({ platform = process.platform, execFile 
         return warn('the existing profile has a different app ID or missing keychain files. See the lark-cli credentials section in SKILL.md to resync manually.');
       }
       // The CLI keychain stores app secrets by app ID across profiles.
-      if (apps.some(candidate => candidate?.appId === appId)) {
-        return warn('another profile already uses this app ID');
-      }
+      if (appIdInUse) return warn(APP_ID_IN_USE_WARNING);
       syncLarkCliUnderLock(credentials, { configPath, execFile: runCli });
       return 'filled';
     }, () => remaining() / 1000);

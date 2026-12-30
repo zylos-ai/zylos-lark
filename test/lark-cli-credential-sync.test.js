@@ -275,7 +275,7 @@ describe('lark-cli credential sync: preserve logged-in users across config init'
     assert.match(w[0], /different app ID \(cli_old_app\)/);
   });
 
-  it('S-a: adds Lark alongside Feishu and selects Lark', () => {
+  it('adds Lark alongside Feishu and selects Lark', () => {
     const feishu = seedOtherApp();
     writeConfig({ apps: [feishu], currentApp: 'feishu' });
     assert.deepEqual(sync().lostUsers, []);
@@ -287,7 +287,7 @@ describe('lark-cli credential sync: preserve logged-in users across config init'
     assert.equal(readConfig().currentApp, 'lark');
   });
 
-  it('S-b: renames the matching unnamed entry in place before named init', () => {
+  it('renames the matching unnamed entry in place before named init', () => {
     const feishu = seedOtherApp();
     const lark = appEntry();
     writeConfig({ apps: [feishu, lark] });
@@ -302,7 +302,7 @@ describe('lark-cli credential sync: preserve logged-in users across config init'
     assert.equal(readConfig().currentApp, 'lark');
   });
 
-  it('S-c: updates the named Lark entry and keeps Feishu selected', () => {
+  it('updates the named Lark entry and keeps Feishu selected', () => {
     const feishu = seedOtherApp();
     const lark = appEntry({ name: 'lark' });
     writeConfig({ apps: [feishu, lark], currentApp: 'feishu' });
@@ -315,7 +315,7 @@ describe('lark-cli credential sync: preserve logged-in users across config init'
     assert.equal(calls.length, 1);
   });
 
-  it('S-d: keeps an unrelated unnamed app and Feishu when adding Lark', () => {
+  it('keeps an unrelated unnamed app and Feishu when adding Lark', () => {
     const feishu = seedOtherApp();
     const unnamed = seedOtherApp(null, 'cli_unrelated');
     writeConfig({ apps: [unnamed, feishu] });
@@ -328,7 +328,23 @@ describe('lark-cli credential sync: preserve logged-in users across config init'
     assert.equal(readConfig().currentApp, 'lark');
   });
 
-  it('S-f: repairs a stale currentApp in a shared configuration', () => {
+  it('skips sync when a differently named profile already uses the Lark App ID', () => {
+    const feishu = seedOtherApp();
+    const custom = seedOtherApp('mine', APP_ID);
+    writeConfig({ apps: [feishu, custom], currentApp: 'mine' });
+    const previous = fs.readFileSync(configPath);
+
+    assert.deepEqual(sync(), { skipped: true, reason: 'app_id_in_use' });
+    assert.deepEqual(calls, []);
+    assert.deepEqual(fs.readFileSync(configPath), previous);
+    assertOtherAppPreserved(feishu);
+    assertOtherAppPreserved(custom);
+    assert.equal(warnings().length, 1);
+    assert.match(warnings()[0], /SKILL\.md/);
+    assert.equal(fs.existsSync(stateFile), false);
+  });
+
+  it('repairs a stale currentApp in a shared configuration', () => {
     const feishu = seedOtherApp();
     const lark = appEntry({ name: 'lark' });
     writeConfig({ apps: [feishu, lark], currentApp: 'feishu' });

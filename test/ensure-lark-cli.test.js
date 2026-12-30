@@ -219,13 +219,16 @@ linuxTest('startup fills Lark alongside an unrelated unnamed profile', async t =
   assert.equal(f.read().currentApp, 'lark');
 });
 
-linuxTest('S-g: hook waits for startup and rechecks the configuration after acquiring the lock', async t => {
+linuxTest('hook waits for startup and rechecks the configuration after acquiring the lock', { timeout: 6000 }, async t => {
   const f = fixture(t);
   f.seed([other]);
   function start(options) {
     const child = f.start(options);
-    t.after(() => child.kill());
     const result = { output: '', errors: '', closed: once(child, 'close') };
+    t.after(async () => {
+      child.kill();
+      await result.closed;
+    });
     child.stdout.on('data', chunk => { result.output += chunk; });
     child.stderr.on('data', chunk => { result.errors += chunk; });
     result.ready = once(child.stdout, 'data', { signal: AbortSignal.timeout(3000) });
