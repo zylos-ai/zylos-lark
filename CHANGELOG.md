@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- On hosts with both Lark and Feishu installed, upgrading Lark preserves
+  Feishu's lark-cli configuration and logins. If a previous Lark version
+  removed Feishu's lark-cli profile or logins, update Feishu to 0.5.2 or later
+  (or restart it if it already runs 0.5.2 or later), then sign in to Feishu again
+  in lark-cli.
+
 ## [0.4.8] - 2026-12-29
 
 ### Added

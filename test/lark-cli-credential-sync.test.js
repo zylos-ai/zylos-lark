@@ -28,25 +28,27 @@ let logs;
 let origLog;
 let origWarn;
 
-/**
- * Fake `lark-cli config init` reproducing lark-cli v1.0.81 non-profile
- * behaviour (saveInitConfig → saveAsOnlyApp): config.json is replaced by a
- * single app with `users: []`; lang is normalised; all other fields dropped.
- * Also writes the file-based keychain entries (master.key + secret .enc).
- */
+// Model the three v1.0.81 writes, including cleanupOldConfig's keychain
+// deletions. Keep unrelated files byte-for-byte when using named commands.
 function fakeLarkCli(file, args, options) {
   calls.push({ file, args, input: options.input });
-  const get = (flag) => args[args.indexOf(flag) + 1];
-  let prior;
-  try { prior = JSON.parse(fs.readFileSync(configPath, 'utf-8')).apps?.[0]?.lang; } catch { /* none */ }
-  const cfg = {
-    apps: [{
-      appId: get('--app-id'),
-      appSecret: { source: 'keychain', id: `appsecret:${get('--app-id')}` },
-      brand: get('--brand'),
-      lang: normalizeLarkLang(get('--lang')) || prior,
-      users: [],
-    }],
+  const get = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
+  const name = get('--name');
+  const appId = get('--app-id');
+  const adding = args[1] === 'profile';
+  const before = fs.existsSync(configPath) && !options.ignoreConfig
+    ? readConfig()
+    : { apps: [] };
+  const index = name ? before.apps.findIndex(app => app.name === name) : -1;
+  const existing = index < 0 ? null : before.apps[index];
+  const prior = name ? existing : before.apps[0];
+  const app = {
+    ...(name ? { ...existing, name } : {}),
+    appId,
+    appSecret: { source: 'keychain', id: `appsecret:${appId}` },
+    brand: get('--brand'),
+    lang: normalizeLarkLang(get('--lang')) || prior?.lang,
+    users: existing?.appId === appId ? existing.users : [],
   };
   fs.mkdirSync(keychainDir, { recursive: true });
   const keyPath = path.join(keychainDir, 'master.key');
@@ -55,11 +57,53 @@ function fakeLarkCli(file, args, options) {
     throw new Error('keychain unavailable: keychain is corrupted');
   }
   if (!fs.existsSync(keyPath)) fs.writeFileSync(keyPath, Buffer.alloc(32, 7), { mode: 0o600 });
-  const encName = `appsecret:${get('--app-id')}`.replace(/[^a-zA-Z0-9._-]/g, '_') + '.enc';
-  fs.writeFileSync(path.join(keychainDir, encName), Buffer.alloc(60, 1), { mode: 0o600 });
-  fs.mkdirSync(path.dirname(configPath), { recursive: true });
-  fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
-  fs.chmodSync(configPath, 0o600);
+  if (adding && before.apps.some(app => app.appId === appId)) {
+    throw new Error('app-id already used by another profile');
+  }
+  const replaced = name ? (existing ? [existing] : []) : before.apps;
+  for (const old of replaced) {
+    if (old.appId === appId) continue;
+    const keys = [old.appSecret?.id, ...(old.users ?? []).map(user => `${old.appId}:${user.userOpenId}`)];
+    for (const key of keys.filter(Boolean)) fs.rmSync(encPath(key), { force: true });
+  }
+  fs.writeFileSync(encPath(app.appSecret.id), Buffer.alloc(60, 1), { mode: 0o600 });
+  if (!name) {
+    writeConfig({ apps: [app] });
+    return;
+  }
+  if (index < 0) before.apps.push(app);
+  else before.apps[index] = app;
+  if (args.includes('--use')) before.currentApp = name;
+  writeConfig(before);
+}
+
+function encPath(key) {
+  return path.join(keychainDir, key.replace(/[^a-zA-Z0-9._-]/g, '_') + '.enc');
+}
+
+function seedOtherApp(name = 'feishu', appId = 'cli_feishu') {
+  const user = { userOpenId: `ou_${appId}` };
+  const app = {
+    ...(name ? { name } : {}),
+    appId,
+    appSecret: { source: 'keychain', id: `appsecret:${appId}` },
+    brand: 'feishu',
+    users: [user],
+  };
+  fs.mkdirSync(keychainDir, { recursive: true });
+  for (const key of [app.appSecret.id, `${appId}:${user.userOpenId}`]) {
+    fs.writeFileSync(encPath(key), Buffer.alloc(60, 2));
+  }
+  return app;
+}
+
+function assertOtherAppPreserved(app) {
+  assert.deepEqual(readConfig().apps.find(candidate => candidate.appId === app.appId), app,
+    `profile ${app.appId} must survive the sync`);
+  for (const key of [app.appSecret.id, `${app.appId}:${app.users[0].userOpenId}`]) {
+    assert.deepEqual(fs.readFileSync(encPath(key)), Buffer.alloc(60, 2),
+      `keychain entry ${key} must stay byte-for-byte intact`);
+  }
 }
 
 function failingLarkCli() {
@@ -218,7 +262,7 @@ describe('lark-cli credential sync: preserve logged-in users across config init'
   }
 
   it('appId changed: never carries users over and warns about the lost identity', () => {
-    writeConfig({ apps: [appEntry({ appId: 'cli_old_app', appSecret: { source: 'keychain', id: 'appsecret:cli_old_app' } })] });
+    writeConfig({ apps: [appEntry({ name: 'lark', appId: 'cli_old_app', appSecret: { source: 'keychain', id: 'appsecret:cli_old_app' } })] });
     const res = sync();
     assert.equal(calls.length, 1);
     assert.equal(res.restoredUsers, 0);
@@ -228,21 +272,102 @@ describe('lark-cli credential sync: preserve logged-in users across config init'
     const w = warnings();
     assert.equal(w.length, 1);
     assert.match(w[0], /ou_alice/);
-    assert.match(w[0], /different app \(cli_old_app\)/);
+    assert.match(w[0], /different app ID \(cli_old_app\)/);
   });
 
-  it('restores only the same-appId profile users when several apps existed', () => {
-    writeConfig({
-      apps: [
-        appEntry({ appId: 'cli_other', appSecret: { source: 'keychain', id: 'appsecret:cli_other' }, users: [{ userOpenId: 'ou_bob', userName: 'Bob' }] }),
-        appEntry({ name: 'mine' }),
-      ],
+  it('adds Lark alongside Feishu and selects Lark', () => {
+    const feishu = seedOtherApp();
+    writeConfig({ apps: [feishu], currentApp: 'feishu' });
+    assert.deepEqual(sync().lostUsers, []);
+    assertOtherAppPreserved(feishu);
+    assert.deepEqual(calls[0].args.slice(1, 5), ['profile', 'add', '--name', 'lark']);
+    assert.equal(calls[0].args.at(-1), '--use');
+    assert.equal(readConfig().apps[1].appId, APP_ID);
+    assert.equal(readConfig().apps[1].name, 'lark');
+    assert.equal(readConfig().currentApp, 'lark');
+  });
+
+  it('renames the matching unnamed entry in place before named init', () => {
+    const feishu = seedOtherApp();
+    const lark = appEntry();
+    writeConfig({ apps: [feishu, lark] });
+    const inspectRename = (file, args, options) => {
+      assert.deepEqual(readConfig().apps, [feishu, { ...lark, name: 'lark' }]);
+      fakeLarkCli(file, args, options);
+    };
+    assert.deepEqual(sync({ execFile: inspectRename }).lostUsers, []);
+    assertOtherAppPreserved(feishu);
+    assert.deepEqual(calls[0].args.slice(1, 5), ['config', 'init', '--name', 'lark']);
+    assert.deepEqual(readConfig().apps, [feishu, { ...lark, name: 'lark' }]);
+    assert.equal(readConfig().currentApp, 'lark');
+  });
+
+  it('updates the named Lark entry and keeps Feishu selected', () => {
+    const feishu = seedOtherApp();
+    const lark = appEntry({ name: 'lark' });
+    writeConfig({ apps: [feishu, lark], currentApp: 'feishu' });
+    assert.deepEqual(sync({ lang: 'en' }).lostUsers, []);
+    assertOtherAppPreserved(feishu);
+    assert.deepEqual(calls[0].args.slice(1, 5), ['config', 'init', '--name', 'lark']);
+    assert.deepEqual(readConfig().apps, [feishu, { ...lark, lang: 'en_us' }]);
+    assert.equal(readConfig().currentApp, 'feishu');
+    assert.equal(sync({ lang: 'en' }).initSkipped, true);
+    assert.equal(calls.length, 1);
+  });
+
+  it('keeps an unrelated unnamed app and Feishu when adding Lark', () => {
+    const feishu = seedOtherApp();
+    const unnamed = seedOtherApp(null, 'cli_unrelated');
+    writeConfig({ apps: [unnamed, feishu] });
+    sync();
+    assertOtherAppPreserved(unnamed);
+    assertOtherAppPreserved(feishu);
+    assert.deepEqual(calls[0].args.slice(1, 5), ['profile', 'add', '--name', 'lark']);
+    assert.deepEqual(readConfig().apps.slice(0, 2), [unnamed, feishu]);
+    assert.equal(readConfig().apps[2].appId, APP_ID);
+    assert.equal(readConfig().currentApp, 'lark');
+  });
+
+  it('skips sync when a differently named profile already uses the Lark App ID', () => {
+    const feishu = seedOtherApp();
+    const custom = seedOtherApp('mine', APP_ID);
+    writeConfig({ apps: [feishu, custom], currentApp: 'mine' });
+    const previous = fs.readFileSync(configPath);
+
+    assert.deepEqual(sync(), { skipped: true, reason: 'app_id_in_use' });
+    assert.deepEqual(calls, []);
+    assert.deepEqual(fs.readFileSync(configPath), previous);
+    assertOtherAppPreserved(feishu);
+    assertOtherAppPreserved(custom);
+    assert.equal(warnings().length, 1);
+    assert.match(warnings()[0], /SKILL\.md/);
+    assert.equal(fs.existsSync(stateFile), false);
+  });
+
+  it('repairs a stale currentApp in a shared configuration', () => {
+    const feishu = seedOtherApp();
+    const lark = appEntry({ name: 'lark' });
+    writeConfig({ apps: [feishu, lark], currentApp: 'feishu' });
+    sync();
+    writeConfig({ apps: [feishu, lark], currentApp: 'missing' });
+    sync();
+    assert.equal(readConfig().currentApp, 'lark');
+    assertOtherAppPreserved(feishu);
+  });
+
+  it('shared init reports users of the old Lark App ID when Lark changes App ID', () => {
+    const feishu = seedOtherApp();
+    const oldLark = appEntry({
+      name: 'lark', appId: 'cli_old_lark',
+      appSecret: { source: 'keychain', id: 'appsecret:cli_old_lark' },
     });
-    const res = sync();
-    const cfg = readConfig();
-    assert.equal(cfg.apps.length, 1);
-    assert.deepEqual(cfg.apps[0].users, [USER]);
-    assert.deepEqual(res.lostUsers.map((u) => u.userOpenId), ['ou_bob']);
+    writeConfig({ apps: [feishu, oldLark], currentApp: 'feishu' });
+    const result = sync();
+    assertOtherAppPreserved(feishu);
+    assert.deepEqual(readConfig().apps[1].users, []);
+    assert.deepEqual(result.lostUsers.map(user => user.userOpenId), [USER.userOpenId]);
+    assert.equal(warnings().length, 1);
+    assert.match(warnings()[0], /different app ID \(cli_old_lark\)/);
   });
 
   it('warns when a same-appId user still disappears (restore impossible)', () => {
@@ -260,7 +385,7 @@ describe('lark-cli credential sync: preserve logged-in users across config init'
   it('corrupt config.json: runs init without throwing', () => {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     fs.writeFileSync(configPath, '{not json');
-    const res = sync();
+    const res = sync({ execFile: (file, args, options) => fakeLarkCli(file, args, { ...options, ignoreConfig: true }) });
     assert.equal(calls.length, 1);
     assert.equal(res.initSkipped, false);
     assert.deepEqual(res.lostUsers, []);
