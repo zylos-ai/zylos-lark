@@ -564,7 +564,7 @@ Message logs are stored in `~/zylos/components/lark/logs/<chat_id>.log`.
 
 ### lark-cli credentials / logged-in users
 
-On the host, `zylos add lark` and `zylos upgrade lark` sync `LARK_APP_ID` and `LARK_APP_SECRET` from `ZYLOS_DIR/.env` (default `~/zylos/.env`) into lark-cli. With a shared configuration, sync updates the `lark` profile by name or adds it with `profile add`. A matching unnamed Lark profile is renamed in place before the update. Sync keeps logins for the same App ID and warns if a Lark login is lost. If your App ID changed and a login was lost, run `lark-cli auth login` again.
+On the host, `zylos add lark` and `zylos upgrade lark` sync `LARK_APP_ID` and `LARK_APP_SECRET` from `ZYLOS_DIR/.env` (default `~/zylos/.env`) into lark-cli. With a shared configuration, sync updates the `lark` profile by name or adds it with `profile add`. A matching unnamed Lark profile is renamed in place before the update. Sync keeps logins for the same App ID and warns if a Lark login is lost. If your App ID changed, run `lark-cli auth login` again.
 
 If you see “Another profile already uses this app ID,” the configured Lark App ID belongs to a profile with another name. Sync skips it and leaves the profile and its credentials intact. Use `lark-cli profile rename OLD_NAME lark` to keep its logged-in users. If you no longer need the old profile and another profile exists, you can use `lark-cli profile remove OLD_NAME` to remove it and its saved credentials. Substitute the current profile name for `OLD_NAME`, then run the sync command below.
 
