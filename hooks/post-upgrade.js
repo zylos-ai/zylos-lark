@@ -346,15 +346,10 @@ if (fs.existsSync(configPath)) {
 //
 // Verify the component-owned CLI and synchronize credentials idempotently:
 //   - installLarkCliBinary:    verify that the bundled CLI can run
-//   - syncCredentialsToLarkCli: re-runs `lark-cli config init` only when
-//                                appId / brand / lang / secret changed, so
-//                                secret rotations propagate after `zylos
-//                                upgrade lark`; users logged in via
-//                                `lark-cli auth login` are preserved for the
-//                                same appId and a lost identity is warned
-//                                about. ZYLOS_LARK_FORCE_CLI_INIT=1 (or
-//                                deleting ~/zylos/components/lark/
-//                                lark-cli-sync.json) forces a re-sync.
+//   - syncCredentialsToLarkCli updates the lark profile by name or adds it
+//     with profile add when the config is shared. It warns and skips if
+//     another name already uses this App ID. Same-App-ID logins are kept.
+//     ZYLOS_LARK_FORCE_CLI_INIT=1 requests a credential refresh.
 //
 // On failure: hard-fail with exit(1) to abort the upgrade, matching the
 // config migration block above and §4.4 "abort + rollback" policy.

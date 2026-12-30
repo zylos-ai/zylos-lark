@@ -77,10 +77,9 @@ const coreVersion = readCoreVersion();
 installLarkCliBinary();
 ensureLegacyLarkCli(coreVersion);
 
-// 4. Sync App ID / Secret from the Zylos .env into lark-cli's keychain via
-//    `lark-cli config init` (skipped when unchanged; users logged in via
-//    `lark-cli auth login` are preserved), so subsequent `--as bot` calls
-//    just work. ZYLOS_LARK_FORCE_CLI_INIT=1 forces a re-sync.
+// 4. Sync App ID / Secret from the Zylos .env into lark-cli's keychain.
+//    In a shared config, update the lark profile by name or add it with
+//    profile add. If another name already uses this App ID, warn and skip.
 console.log('\nSyncing App credentials to lark-cli keychain...');
 syncCredentialsToLarkCli();
 

@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - On hosts with both Lark and Feishu installed, upgrading Lark preserves
-  Feishu's lark-cli configuration and logins.
+  Feishu's lark-cli configuration and logins. If a previous Lark version
+  removed your Feishu logins, sign in to Feishu again in lark-cli.
 
 ## [0.4.8] - 2026-12-29
 

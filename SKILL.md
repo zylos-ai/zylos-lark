@@ -564,7 +564,9 @@ Message logs are stored in `~/zylos/components/lark/logs/<chat_id>.log`.
 
 ### lark-cli credentials / logged-in users
 
-On the host, `zylos add lark` and `zylos upgrade lark` sync `LARK_APP_ID` and `LARK_APP_SECRET` from `ZYLOS_DIR/.env` (default `~/zylos/.env`) into lark-cli. `lark-cli config init` is only re-run when the App ID, brand, `LARK_LANG` or the `.env` secret changed, or when lark-cli's encrypted secret store (`~/.local/share/lark-cli/master.key` + `appsecret_<appId>.enc`) is missing. When it runs, users logged in via `lark-cli auth login` for the same App ID are kept; a warning is printed if one is lost (e.g. the App ID changed — then run `lark-cli auth login` again).
+On the host, `zylos add lark` and `zylos upgrade lark` sync `LARK_APP_ID` and `LARK_APP_SECRET` from `ZYLOS_DIR/.env` (default `~/zylos/.env`) into lark-cli. With a shared configuration, sync updates the `lark` profile by name or adds it with `profile add`. A matching unnamed Lark profile is renamed in place before the update. Sync keeps logins for the same App ID and warns if a Lark login is lost. If your App ID changed and a login was lost, run `lark-cli auth login` again.
+
+If you see “Another profile already uses this app ID,” the configured Lark App ID belongs to a profile with another name. Sync skips it and leaves the profile and its credentials intact. Use `lark-cli profile rename OLD_NAME lark` to keep its logged-in users. If you no longer need the old profile and another profile exists, you can use `lark-cli profile remove OLD_NAME` to remove it and its saved credentials. Substitute the current profile name for `OLD_NAME`, then run the sync command below.
 
 Not detected automatically: someone ran `lark-cli config init` by hand with a **different secret for the same App ID** (or the store is damaged but still looks intact). `--as bot` then keeps failing. Note that `zylos upgrade lark` does **not** run the hooks when lark is already up to date ("lark is up to date"), so it cannot be used to repair this — run the sync directly instead. Force a full re-sync (logged-in users are still preserved):
 
@@ -572,7 +574,7 @@ Not detected automatically: someone ran `lark-cli config init` by hand with a **
 ZYLOS_LARK_FORCE_CLI_INIT=1 node -e "import('$HOME/zylos/.claude/skills/lark/hooks/post-install-shared.js').then(m => m.syncCredentialsToLarkCli())"
 ```
 
-The same command without the variable re-syncs normally, for example after fixing `LARK_APP_ID` and `LARK_APP_SECRET` in `ZYLOS_DIR/.env` (default `~/zylos/.env`) or after the store was deleted. Deleting `ZYLOS_DIR/components/lark/lark-cli-sync.json` also forces `config init` on the next sync run (that command, or the hooks of the next real lark upgrade).
+The same command without the variable re-syncs normally, for example after fixing `LARK_APP_ID` and `LARK_APP_SECRET` in `ZYLOS_DIR/.env` (default `~/zylos/.env`) or after the store was deleted. Deleting `ZYLOS_DIR/components/lark/lark-cli-sync.json` also requests a credential refresh on the next sync run (that command, or the hooks of the next real lark upgrade).
 
 ### Group @mentions ignored (bot identity unknown)
 

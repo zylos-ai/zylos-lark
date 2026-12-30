@@ -370,23 +370,6 @@ describe('lark-cli credential sync: preserve logged-in users across config init'
     assert.match(warnings()[0], /different app ID \(cli_old_lark\)/);
   });
 
-  it('shared init restores a dropped Lark user even when the CLI probe fails', () => {
-    const feishu = seedOtherApp();
-    const lark = appEntry({ name: 'lark' });
-    writeConfig({ apps: [feishu, lark] });
-    const saveThenFail = (file, args, options) => {
-      fakeLarkCli(file, args, options);
-      const config = readConfig();
-      config.apps[1].users = [];
-      writeConfig(config);
-      throw new Error('CLI probe failed');
-    };
-    assert.throws(() => sync({ execFile: saveThenFail }), /CLI probe failed/);
-    assert.deepEqual(readConfig().apps[1].users, [USER]);
-    assertOtherAppPreserved(feishu);
-    assert.equal(fs.existsSync(stateFile), false);
-  });
-
   it('warns when a same-appId user still disappears (restore impossible)', () => {
     writeConfig({ apps: [appEntry()] });
     // lark-cli drops the app entirely (simulated schema surprise)
